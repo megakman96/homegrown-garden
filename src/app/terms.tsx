@@ -11,12 +11,12 @@ const SECTIONS: { heading: string; body: string }[] = [
   {
     heading: 'GreenPlot Pro subscription',
     body:
-      'GreenPlot Pro is an auto-renewing subscription available as Monthly ($1.99/month) or Annual ($19.99/year) plans, each preceded by a 14-day free trial. Payment is charged to your App Store or Google Play account at confirmation of purchase.',
+      'GreenPlot Pro is an auto-renewing subscription available as Monthly ($1.99/month) or Annual ($19.99/year) plans. Payment is charged to your App Store or Google Play account at confirmation of purchase.',
   },
   {
-    heading: 'Trial & billing',
+    heading: 'Billing & renewal',
     body:
-      'Your free trial converts automatically into a paid subscription at the end of the 14-day period unless you cancel at least 24 hours before the trial ends. Subscriptions automatically renew for the same length and price unless auto-renew is turned off at least 24 hours before the end of the current period. Your account will be charged for renewal within 24 hours prior to the end of the current period.',
+      'If a free trial is offered, it converts automatically into a paid subscription at the end of the trial period unless you cancel at least 24 hours before the trial ends. Subscriptions automatically renew for the same length and price unless auto-renew is turned off at least 24 hours before the end of the current period. Your account will be charged for renewal within 24 hours prior to the end of the current period.',
   },
   {
     heading: 'Managing & cancelling',

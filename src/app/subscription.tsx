@@ -34,6 +34,19 @@ function findPackage(offering: any, kind: 'annual' | 'monthly') {
   return packages.find((p: any) => p.identifier?.toLowerCase().includes(kind));
 }
 
+// Only advertise a free trial when the store product actually carries a free
+// introductory offer. Apple rejected build 28 (Guideline 3.1.2(c)) because the
+// paywall hardcoded "14-day free trial" while the App Store subscriptions had
+// no trial configured. Returns e.g. "14-day" or null when there is no trial.
+function freeTrialLength(pkg: any): string | null {
+  const intro = pkg?.product?.introPrice;
+  if (!intro || intro.price !== 0) return null;
+  const n = intro.periodNumberOfUnits * (intro.cycles || 1);
+  const unit = String(intro.periodUnit ?? '').toLowerCase();
+  if (!n || !unit) return null;
+  return `${n}-${unit}`;
+}
+
 const FEATURES = [
   { emoji: '🌻', label: 'Unlimited gardens', sub: 'Plan as many seasons as you want' },
   { emoji: '📄', label: 'Print garden plans', sub: 'Printable grid layout + per-plant cards' },
@@ -147,6 +160,7 @@ export default function SubscriptionScreen() {
   const annualPrice  = annualPkg?.product?.priceString  ?? '$19.99';
   const selectedPrice  = selectedPkg === 'annual' ? annualPrice : monthlyPrice;
   const selectedPeriod = selectedPkg === 'annual' ? 'year' : 'month';
+  const selectedTrial  = freeTrialLength(selectedPkg === 'annual' ? annualPkg : monthlyPkg);
 
   return (
     <KeyboardAvoidingView
@@ -218,9 +232,11 @@ export default function SubscriptionScreen() {
         <Text style={[styles.billingNote, { color: textPrim }]}>
           {selectedPrice}/{selectedPeriod}, auto-renews until cancelled.
         </Text>
-        <Text style={[styles.trialNote, { color: textSec }]}>
-          Includes a 14-day free trial. You'll be charged {selectedPrice} when the trial ends unless you cancel at least 24 hours before.
-        </Text>
+        {selectedTrial && (
+          <Text style={[styles.trialNote, { color: textSec }]}>
+            Includes a {selectedTrial} free trial. You'll be charged {selectedPrice} when the trial ends unless you cancel at least 24 hours before.
+          </Text>
+        )}
 
         {/* CTA */}
         <PressableScale
@@ -248,7 +264,9 @@ export default function SubscriptionScreen() {
         </TouchableOpacity>
 
         <Text style={[styles.legalText, { color: textSec }]}>
-          Payment charged to your App Store / Google Play account after the 14-day trial.
+          {selectedTrial
+            ? `Payment charged to your App Store / Google Play account after the ${selectedTrial} trial.`
+            : 'Payment charged to your App Store / Google Play account at confirmation of purchase.'}
           Subscription auto-renews unless cancelled 24h before renewal.
         </Text>
         <View style={styles.legalLinks}>
