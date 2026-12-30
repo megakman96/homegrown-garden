@@ -16,7 +16,12 @@ const SECTIONS: { heading: string; body: string }[] = [
   {
     heading: 'Location',
     body:
-      'If you set a location for a garden, we use the coordinates to fetch weather and frost-date information from Open-Meteo, a third-party weather provider. We do not access or track your device’s GPS location in the background.',
+      'If you choose a city or location for a garden, we store those coordinates with your garden so your weather forecast and hardiness zone stay in sync across devices, and send the coordinates to Open-Meteo (a privacy-respecting weather provider) to fetch local forecasts and climate normals. We never track your device’s GPS in the background and never sell location data.',
+  },
+  {
+    heading: 'Plant reference images',
+    body:
+      'When you view a plant detail page, the app may fetch a public reference thumbnail from Wikipedia (en.wikipedia.org) using only the plant’s name.',
   },
   {
     heading: 'Garden sharing',
@@ -71,7 +76,7 @@ export default function PrivacyScreen() {
               <Text style={styles.body}>{s.body}</Text>
             </View>
           ))}
-          <Text style={styles.updated}>Last updated: August 4, 2026</Text>
+          <Text style={styles.updated}>Last updated: December 30, 2026</Text>
         </View>
       </ScrollView>
     </LinearGradient>

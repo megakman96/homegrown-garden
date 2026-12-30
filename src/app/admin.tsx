@@ -183,8 +183,8 @@ export default function AdminScreen() {
       goBack();
       return;
     }
-    if (!user) {
-      Alert.alert('Access Denied', 'You must be logged in.');
+    if (!user || user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      Alert.alert('Access Denied', 'Administrator access is required.');
       goBack();
       return;
     }

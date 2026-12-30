@@ -1,56 +1,47 @@
-# Welcome to your Expo app 👋
+# 🌱 GreenPlot (`homegrown-garden`)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**Plan your garden before you dig a single hole.**
 
-## Get started
+GreenPlot is a privacy-first, offline-capable garden bed planner for iOS, Android, and Web — built with Expo, React Native, PocketBase (self-hosted), and RevenueCat.
 
-1. Install dependencies
+## Features
+- **Visual Garden Grid:** Custom bed shapes, sunlight zones per tile, primary crops + companion base/filler plants, and instant companion compatibility warnings.
+- **267-Plant Global Catalogue:** Vegetables, herbs, fruits, and flowers with spacing, watering intervals, maturity windows, varieties, and illustrated plant icons.
+- **Weather-Aware Watering:** Local Open-Meteo forecasts adjust schedules for rainfall and heat, plus 7-day dynamic local watering reminders.
+- **Global Hardiness Zones & Season Planner:** Climate-derived hardiness zones for any coordinates on Earth, with indoor seed-start, transplant, and harvest timelines.
+- **Harvest Tracking & Printable PDFs:** Log yields and progress photos, share gardens with family, and print PDF bed plans and plant cards.
+- **Offline-First Sync:** Queues creates, updates, and deletes offline and reconciles IDs automatically on reconnect.
 
-   ```bash
-   npm install
-   ```
+## Tech Stack
+- **Client:** Expo SDK 54, React Native 0.81, Expo Router 6, React 19, `expo-image`, `expo-notifications`, `expo-image-manipulator`, `expo-store-review`
+- **Backend:** Self-hosted [PocketBase](https://pocketbase.io/) on Proxmox LXC behind Nginx + Cloudflare Tunnel (`api.greenplot.us`)
+- **Subscriptions:** RevenueCat (`react-native-purchases`) + server-side webhook sync
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Development
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+### Type-check
+```bash
+npx tsc --noEmit
+```
 
-### Other setup steps
+### Building & Shipping (EAS / TestFlight)
+```bash
+# TestFlight build
+eas build --platform ios --profile testflight
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+# Production App Store build & submit
+eas build --platform ios --profile production --auto-submit
+```
 
-## Learn more
+### Web Deployment (Self-Hosted LXC)
+```bash
+PROXMOX_HOST=root@192.168.2.2 LXC_ID=112 ./scripts/deploy.sh
+```
 
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## License
+MIT — see [LICENSE](LICENSE).

@@ -1,6 +1,11 @@
 // Average last-spring-frost / first-fall-frost dates by USDA Hardiness Zone.
 // Dates are community averages — actual years vary by ±2–3 weeks.
 // month is 1-indexed.
+import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const ZONE_CACHE_PREFIX = 'gg:zone:';
+const zoneMemCache = new Map<string, string>();
 
 const ZONE_FROST: Record<string, { last: [number, number]; first: [number, number] }> = {
   '2a':  { last: [6, 1],  first: [8, 25] },
@@ -59,18 +64,103 @@ function makeDate(month: number, day: number): Date {
   return new Date(year, month - 1, day);
 }
 
-export async function fetchZoneForCoords(lat: number, lng: number): Promise<string | null> {
-  try {
-    const res = await fetch(
-      `https://phzmapi.org/${lat.toFixed(4)}/${lng.toFixed(4)}.json`,
-      { signal: AbortSignal.timeout(6000) },
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    return (data?.zone as string | undefined) ?? null;
-  } catch {
-    return null;
+function minTempFToZone(minTempF: number): string {
+  // Official USDA Plant Hardiness Zone scale: 5°F bands from -50°F (2a) to 60°F+ (12b)
+  const bands: Array<[number, string]> = [
+    [-45, '2a'], [-40, '2b'], [-35, '3a'], [-30, '3b'],
+    [-25, '4a'], [-20, '4b'], [-15, '5a'], [-10, '5b'],
+    [-5,  '6a'], [0,   '6b'], [5,   '7a'], [10,  '7b'],
+    [15,  '8a'], [20,  '8b'], [25,  '9a'], [30,  '9b'],
+    [35, '10a'], [40, '10b'], [45, '11a'], [50, '11b'],
+    [55, '12a'],
+  ];
+  for (const [ceiling, zone] of bands) {
+    if (minTempF < ceiling) return zone;
   }
+  return '12b';
+}
+
+function approxZoneFromLatitude(lat: number): string {
+  const abs = Math.abs(lat);
+  if (abs < 18) return '12a';
+  if (abs < 24) return '11a';
+  if (abs < 28) return '10a';
+  if (abs < 32) return '9a';
+  if (abs < 36) return '8a';
+  if (abs < 40) return '7a';
+  if (abs < 44) return '6a';
+  if (abs < 48) return '5a';
+  if (abs < 53) return '4a';
+  if (abs < 58) return '3a';
+  return '2b';
+}
+
+/**
+ * Resolves a USDA-equivalent hardiness zone for ANY latitude/longitude on Earth
+ * using Open-Meteo's historical daily minimum temperature archive (5-year mean
+ * of annual extreme minimum temp), cached locally per ~10km grid cell.
+ */
+export async function fetchZoneForCoords(lat: number, lng: number): Promise<string | null> {
+  const key = `${ZONE_CACHE_PREFIX}${lat.toFixed(1)},${lng.toFixed(1)}`;
+  const mem = zoneMemCache.get(key);
+  if (mem) return mem;
+
+  try {
+    const cached = Platform.OS === 'web'
+      ? localStorage.getItem(key)
+      : await AsyncStorage.getItem(key);
+    if (cached) {
+      zoneMemCache.set(key, cached);
+      return cached;
+    }
+  } catch {}
+
+  try {
+    const endYear = new Date().getFullYear() - 1;
+    const startYear = endYear - 4;
+    const params = new URLSearchParams({
+      latitude: lat.toFixed(4),
+      longitude: lng.toFixed(4),
+      start_date: `${startYear}-01-01`,
+      end_date: `${endYear}-12-31`,
+      daily: 'temperature_2m_min',
+      timezone: 'auto',
+    });
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 7000) : null;
+    const res = await fetch(`https://archive-api.open-meteo.com/v1/archive?${params}`, {
+      signal: controller?.signal,
+    });
+    if (timer) clearTimeout(timer);
+
+    if (res.ok) {
+      const json = await res.json();
+      const times: string[] = json?.daily?.time ?? [];
+      const mins: Array<number | null> = json?.daily?.temperature_2m_min ?? [];
+      const yearlyMinC = new Map<string, number>();
+      for (let i = 0; i < times.length; i++) {
+        const t = mins[i];
+        if (typeof t !== 'number' || !Number.isFinite(t)) continue;
+        const yr = times[i].slice(0, 4);
+        const cur = yearlyMinC.get(yr);
+        if (cur === undefined || t < cur) yearlyMinC.set(yr, t);
+      }
+      if (yearlyMinC.size > 0) {
+        const vals = Array.from(yearlyMinC.values());
+        const avgMinC = vals.reduce((a, b) => a + b, 0) / vals.length;
+        const avgMinF = avgMinC * 9 / 5 + 32;
+        const zone = minTempFToZone(avgMinF);
+        zoneMemCache.set(key, zone);
+        try {
+          if (Platform.OS === 'web') localStorage.setItem(key, zone);
+          else await AsyncStorage.setItem(key, zone);
+        } catch {}
+        return zone;
+      }
+    }
+  } catch {}
+
+  return approxZoneFromLatitude(lat);
 }
 
 export function getFrostInfo(zone: string): FrostInfo | null {

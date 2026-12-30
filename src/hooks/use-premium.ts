@@ -1,31 +1,57 @@
-import { useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { checkPremium } from '@/lib/subscription';
 import { subscribe, emit } from '@/lib/events';
+import { pb } from '@/lib/pb';
 
 export const FREE_LIMITS = {
   gardens: 1,
   plants: 15,
 };
 
-// Bust and re-broadcast after any successful purchase/redemption
+// Bust and re-broadcast after any successful purchase/redemption or auth refresh
 export function notifyPremiumChanged() {
   emit('premium:changed');
 }
 
-export function usePremium() {
+interface PremiumContextValue {
+  isPremium: boolean;
+  loading: boolean;
+  refresh: () => Promise<void>;
+}
+
+const PremiumContext = createContext<PremiumContextValue>({
+  isPremium: false,
+  loading: true,
+  refresh: async () => {},
+});
+
+export function PremiumProvider({ children }: { children: React.ReactNode }) {
   const [isPremium, setIsPremium] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  function recheck() {
-    checkPremium().then(p => { setIsPremium(p); setLoading(false); });
-  }
-
-  useEffect(() => {
-    recheck();
-    // Re-run whenever a purchase/redemption succeeds anywhere in the app
-    const unsub = subscribe('premium:changed', recheck);
-    return unsub;
+  const refresh = useCallback(async () => {
+    const p = await checkPremium();
+    setIsPremium(p);
+    setLoading(false);
   }, []);
 
-  return { isPremium, loading };
+  useEffect(() => {
+    refresh();
+    const unsubEvent = subscribe('premium:changed', () => { refresh(); });
+    const unsubAuth = pb.authStore.onChange(() => { refresh(); });
+    return () => {
+      unsubEvent();
+      unsubAuth();
+    };
+  }, [refresh]);
+
+  return React.createElement(
+    PremiumContext.Provider,
+    { value: { isPremium, loading, refresh } },
+    children,
+  );
+}
+
+export function usePremium() {
+  return useContext(PremiumContext);
 }

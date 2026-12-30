@@ -18,7 +18,7 @@ const pwa = `
   <link rel="apple-touch-icon" href="/assets/images/apple-touch-icon.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="GardenGrid" />`;
+  <meta name="apple-mobile-web-app-title" content="GreenPlot" />`;
 
 if (!html.includes('rel="manifest"')) {
   html = html.replace('</head>', pwa + '\n</head>');

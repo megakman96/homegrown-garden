@@ -2,8 +2,8 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { AppState } from 'react-native';
 import { pb } from '@/lib/pb';
 import { getQueue, dequeueOp, SyncOp } from '@/lib/offline-cache';
-import { isNetworkError } from '@/lib/offline-db';
-import { emit } from '@/lib/events';
+import { isNetworkError, isTempId } from '@/lib/offline-db';
+import { emit, subscribe } from '@/lib/events';
 import { logError } from '@/lib/error-log';
 
 interface SyncContextValue {
@@ -21,6 +21,17 @@ const SyncContext = createContext<SyncContextValue>({
   flushQueue: async () => {},
   markOnline: () => {},
 });
+
+function rewriteTempIds(data: any, idMap: Map<string, string>): any {
+  if (!data || typeof data !== 'object' || idMap.size === 0) return data;
+  const copy = { ...data };
+  for (const key of ['garden_id', 'plant_id']) {
+    if (typeof copy[key] === 'string' && idMap.has(copy[key])) {
+      copy[key] = idMap.get(copy[key]);
+    }
+  }
+  return copy;
+}
 
 export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [isOnline, setIsOnline] = useState(true);
@@ -46,12 +57,22 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     }
 
     const collections = new Set<string>();
+    const tempIdMap = new Map<string, string>();
     let hadNetworkError = false;
 
     for (const op of queue) {
       if (hadNetworkError) break;
       try {
-        await executeOp(op);
+        const resolvedRecordId = tempIdMap.get(op.recordId) ?? op.recordId;
+        const resolvedOp: SyncOp = {
+          ...op,
+          recordId: resolvedRecordId,
+          data: rewriteTempIds(op.data, tempIdMap),
+        };
+        const created = await executeOp(resolvedOp);
+        if (op.action === 'create' && isTempId(op.recordId) && created?.id) {
+          tempIdMap.set(op.recordId, created.id);
+        }
         await dequeueOp(op.id);
         collections.add(op.collection);
       } catch (e) {
@@ -83,6 +104,19 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     if (online) flushQueue();
   }, [flushQueue]);
 
+  // Listen to offline-db connectivity & queue signals
+  useEffect(() => {
+    const u1 = subscribe('sync:offline', () => setIsOnline(false));
+    const u2 = subscribe('sync:online', () => {
+      setIsOnline(prev => {
+        if (!prev) flushQueue();
+        return true;
+      });
+    });
+    const u3 = subscribe('sync:queued', () => { refreshPending(); });
+    return () => { u1(); u2(); u3(); };
+  }, [flushQueue, refreshPending]);
+
   // Flush when app comes back to foreground
   useEffect(() => {
     refreshPending();
@@ -108,11 +142,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
 export const useSyncStatus = () => useContext(SyncContext);
 
-async function executeOp(op: SyncOp) {
+async function executeOp(op: SyncOp): Promise<any> {
   if (op.action === 'create') {
-    await pb.collection(op.collection).create(op.data);
+    return await pb.collection(op.collection).create(op.data);
   } else if (op.action === 'update') {
-    await pb.collection(op.collection).update(op.recordId, op.data);
+    return await pb.collection(op.collection).update(op.recordId, op.data);
   } else if (op.action === 'delete') {
     await pb.collection(op.collection).delete(op.recordId);
   }

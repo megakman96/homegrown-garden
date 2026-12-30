@@ -18,6 +18,7 @@ import {
   type WeatherData, type WateringAdvice, type Location,
 } from '@/lib/weather';
 import { addActivityEntryAsync } from '@/lib/activity-log';
+import { maybePromptReviewAfterWatering } from '@/lib/review-prompt';
 import { emit } from '@/lib/events';
 import { yearFromGarden, sortGardens } from '@/lib/garden-layout';
 import { getArchivedGardenIds } from '@/lib/garden-archive';
@@ -74,7 +75,7 @@ export default function ScheduleScreen() {
     const archivedIds = await getArchivedGardenIds();
 
     // Own gardens — exclude archived and any year that isn't the current one
-    const gardensData = await offlineList('gardens', user.id, `user_id = "${user.id}"`);
+    const gardensData = await offlineList('gardens', user.id, pb.filter('user_id = {:uid}', { uid: user.id }));
     const gl = gardensData as Garden[];
     const validGardenIds = new Set(
       gl.filter(g => {
@@ -84,7 +85,11 @@ export default function ScheduleScreen() {
       }).map(g => g.id)
     );
 
-    const plantsData = await offlineList('plants', user.id, `user_id = "${user.id}" && health_status != "dead" && health_status != "harvested"`);
+    const plantsData = await offlineList(
+      'plants',
+      `${user.id}:active`,
+      pb.filter('user_id = {:uid} && health_status != "dead" && health_status != "harvested"', { uid: user.id }),
+    );
     const pl: Plant[] = (plantsData as any[] as Plant[]).filter(
       p => !p.garden_id || validGardenIds.has(p.garden_id)
     );
@@ -92,7 +97,9 @@ export default function ScheduleScreen() {
     // Shared gardens — load gardens and their plants
     const sharedIds = new Set<string>();
     try {
-      const shares = await pb.collection('garden_shares').getFullList({ filter: `shared_with_email = "${user.email}"` });
+      const shares = await pb.collection('garden_shares').getFullList({
+        filter: pb.filter('shared_with_email = {:email}', { email: user.email }),
+      });
       await Promise.all(shares.map(async (share: any) => {
         const garden = await pb.collection('gardens').getOne(share.garden_id).catch(() => null);
         if (!garden) return;
@@ -103,7 +110,11 @@ export default function ScheduleScreen() {
         sharedIds.add(g.id);
         gl.push(g);
         validGardenIds.add(g.id);
-        const sharedPlants = await offlineList('plants', user.id, `garden_id = "${g.id}" && health_status != "dead" && health_status != "harvested"`).catch(() => []);
+        const sharedPlants = await offlineList(
+          'plants',
+          `${user.id}:shared:${g.id}`,
+          pb.filter('garden_id = {:gid} && health_status != "dead" && health_status != "harvested"', { gid: g.id }),
+        ).catch(() => []);
         pl.push(...(sharedPlants as Plant[]));
       }));
     } catch {}
@@ -130,16 +141,12 @@ export default function ScheduleScreen() {
     buildSchedule(pl, {}, sharedIds, isPremium);
   }, [user, isPremium]);
 
-  useEffect(() => {
-    loadAll();
-  }, [user]);
-
   // Re-build schedule whenever weather map or premium/shared status changes
   useEffect(() => {
     if (plants.length > 0) buildSchedule(plants, gardenWeather, sharedGardenIds, isPremium);
   }, [gardenWeather, sharedGardenIds, isPremium]);
 
-  // Full refresh on every focus so deletions/additions from the garden tab show immediately
+  // Refresh on screen focus (handles initial mount + updates from Garden/Plant tabs without double-fetching)
   useFocusEffect(useCallback(() => {
     loadAll();
   }, [loadAll]));
@@ -204,6 +211,7 @@ export default function ScheduleScreen() {
     const updated = plants.map(p => p.id === plant.id ? { ...p, last_watered: now } : p);
     setPlants(updated);
     buildSchedule(updated, gardenWeather, sharedGardenIds, isPremium);
+    maybePromptReviewAfterWatering();
   }
 
   async function markAllWatered(gardenId: string) {
@@ -222,6 +230,7 @@ export default function ScheduleScreen() {
     const updated = plants.map(p => updatedIds.has(p.id) ? { ...p, last_watered: now } : p);
     setPlants(updated);
     buildSchedule(updated, gardenWeather, sharedGardenIds, isPremium);
+    maybePromptReviewAfterWatering();
   }
 
   // ── Build schedule map ────────────────────────────────────────────────────
@@ -433,6 +442,26 @@ export default function ScheduleScreen() {
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
+      {/* Mobile access to Season Planner (frost dates, sow dates & harvest calendar) */}
+      <TouchableOpacity
+        style={{
+          flexDirection: 'row', alignItems: 'center', gap: 12,
+          backgroundColor: cardBg, borderColor: border, borderWidth: 1,
+          borderRadius: 14, padding: 14, marginBottom: 14,
+        }}
+        onPress={() => router.push('/(tabs)/plan' as any)}
+        activeOpacity={0.8}
+      >
+        <Text style={{ fontSize: 24 }}>🗓️</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 15, fontWeight: '700', color: textPrim }}>Season Planner</Text>
+          <Text style={{ fontSize: 12, color: textSec, marginTop: 2 }}>
+            Frost dates, indoor seed-start & harvest calendar
+          </Text>
+        </View>
+        <Text style={{ fontSize: 18, color: textSec }}>›</Text>
+      </TouchableOpacity>
+
       {gardens.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyEmoji}>📅</Text>

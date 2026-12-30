@@ -11,8 +11,25 @@ W, H = 1290, 2796
 OUT   = os.path.dirname(os.path.abspath(__file__))
 SHOTS = '/home/kaleb/Downloads/screenshots'
 
-BOLD = '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'
-REG  = '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf'
+BOLD_CANDIDATES = [
+    '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
+    '/System/Library/Fonts/Helvetica.ttc',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+]
+REG_CANDIDATES = [
+    '/System/Library/Fonts/Supplemental/Arial.ttf',
+    '/System/Library/Fonts/Helvetica.ttc',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+]
+
+def pick_font(candidates):
+    for p in candidates:
+        if os.path.exists(p):
+            return p
+    return candidates[-1]
+
+BOLD = pick_font(BOLD_CANDIDATES)
+REG  = pick_font(REG_CANDIDATES)
 
 # App palette
 FOREST   = (26,  46,  34)
@@ -167,6 +184,32 @@ def build(out_name, shot_path, bg_col,
     print(f'  ✓  {out_name}')
 
 
+def draw_lock_icon(draw, cx, cy, col):
+    # Shackle arc + body
+    draw.arc([cx - 18, cy - 30, cx + 18, cy + 4], 180, 360, fill=col, width=7)
+    draw.rounded_rectangle([cx - 26, cy - 10, cx + 26, cy + 28], radius=8, fill=col)
+    draw.ellipse([cx - 5, cy + 2, cx + 5, cy + 12], fill=DARK_BG)
+    draw.rectangle([cx - 2, cy + 10, cx + 2, cy + 20], fill=DARK_BG)
+
+def draw_leaf_icon(draw, cx, cy, col):
+    # Stylized botanical leaf + stem
+    draw.polygon([
+        (cx - 24, cy + 22),
+        (cx - 20, cy - 12),
+        (cx + 24, cy - 26),
+        (cx + 18, cy + 14),
+    ], fill=col)
+    draw.line([(cx - 22, cy + 22), (cx + 14, cy - 16)], fill=DARK_BG, width=5)
+
+def draw_sparkle_icon(draw, cx, cy, col):
+    # Crisp 4-point star
+    draw.polygon([
+        (cx, cy - 28), (cx + 9, cy - 9),
+        (cx + 28, cy), (cx + 9, cy + 9),
+        (cx, cy + 28), (cx - 9, cy + 9),
+        (cx - 28, cy), (cx - 9, cy - 9),
+    ], fill=col)
+
 # ── Privacy screen (full-bleed, no phone) ───────────────────────────────────
 def build_privacy():
     img  = Image.new('RGB', (W, H), FOREST)
@@ -181,69 +224,77 @@ def build_privacy():
         draw.line([(0, y), (W, y)], fill=(r, g, b))
 
     f_big  = fnt(BOLD, 118)
-    f_hero = fnt(BOLD,  90)
-    f_sub  = fnt(BOLD,  54)
     f_body = fnt(REG,   42)
-    f_tag  = fnt(BOLD,  38)
 
-    # App icon pill
-    rr(draw, W // 2 - 90, 200, W // 2 + 90, 370, 40, FERN)
-    draw.text((W // 2 - 42, 216), '🌱',
-              fill=CLOUD, font=fnt(REG, 130))
+    # Real App Icon inside rounded squircle frame
+    icon_path = os.path.join(OUT, '..', 'assets', 'images', 'icon.png')
+    icon_size = 188
+    ix = (W - icon_size) // 2
+    iy = 196
+    if os.path.exists(icon_path):
+        ic = Image.open(icon_path).convert('RGB').resize((icon_size, icon_size), Image.LANCZOS)
+        mask = Image.new('L', (icon_size, icon_size), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, icon_size - 1, icon_size - 1], radius=44, fill=255)
+        img.paste(ic, (ix, iy), mask)
+        rr(draw, ix, iy, ix + icon_size, iy + icon_size, 44, fill=None, outline=SAGE, width=3)
+    else:
+        rr(draw, ix, iy, ix + icon_size, iy + icon_size, 44, fill=FERN)
 
-    text_cx(draw, 404, 'GreenPlot', fnt(BOLD, 54), SAGE)
-    text_cx(draw, 472, 'Garden Planner', fnt(REG, 38), STONE)
+    text_cx(draw, 416, 'GreenPlot', fnt(BOLD, 56), SAGE)
+    text_cx(draw, 486, 'Garden Bed Planner', fnt(REG, 38), (150, 190, 168))
 
     # Main statement
-    text_cx(draw, 600,  'No AI.',        f_big, FOAM)
-    text_cx(draw, 740,  'No tracking.',  f_big, FOAM)
-    text_cx(draw, 880,  'No data sold.', f_big, FOAM)
-    text_cx(draw, 1030, 'Ever.',         fnt(BOLD, 82), SAGE)
+    text_cx(draw, 620,  'No AI.',        f_big, FOAM)
+    text_cx(draw, 760,  'No tracking.',  f_big, FOAM)
+    text_cx(draw, 900,  'No data sold.', f_big, FOAM)
+    text_cx(draw, 1050, 'Ever.',         fnt(BOLD, 84), SAGE)
 
-    draw.line([(W // 2 - 250, 1120), (W // 2 + 250, 1120)], fill=FERN, width=2)
+    draw.line([(W // 2 - 260, 1175), (W // 2 + 260, 1175)], fill=FERN, width=2)
 
-    # Three pillars
-    for i, (em, lbl) in enumerate([('🔒', 'Private\nby design'),
-                                    ('🌿', 'Real\nknowledge'),
-                                    ('✨', 'Simple &\nelegant')]):
+    # Three vector-drawn pillars (zero tofu boxes on any OS)
+    pillars = [
+        (draw_lock_icon,    'Private\nby design'),
+        (draw_leaf_icon,    'Real\nknowledge'),
+        (draw_sparkle_icon, 'Simple &\nelegant'),
+    ]
+    for i, (icon_fn, lbl) in enumerate(pillars):
         px = W // 4 + i * W // 4
-        py = 1160
-        rr(draw, px - 78, py - 8, px + 78, py + 76, 22, DARK_BG)
-        draw.text((px - 26, py + 6), em,
-                  fill=SAGE, font=fnt(REG, 52))
+        py = 1235
+        rr(draw, px - 72, py - 56, px + 72, py + 56, 28, fill=DARK_BG, outline=FERN, width=2)
+        icon_fn(draw, px, py, SAGE)
         for j, line in enumerate(lbl.split('\n')):
             bb = draw.textbbox((0, 0), line, font=fnt(BOLD, 34))
-            draw.text((px - (bb[2] - bb[0]) // 2, py + 100 + j * 42),
+            draw.text((px - (bb[2] - bb[0]) // 2, py + 82 + j * 44),
                       line, fill=FOAM, font=fnt(BOLD, 34))
 
-    # Body copy
+    # Accurate, App-Store-compliant privacy copy
     for i, line in enumerate([
-        'Your location is used only for local weather',
-        '& growing zones. Never stored. Never sold.',
+        'Garden location is used only for local weather',
+        '& frost zones. Never tracked. Never sold.',
     ]):
-        text_cx(draw, 1420 + i * 54, line, f_body, STONE)
+        text_cx(draw, 1490 + i * 56, line, f_body, (165, 200, 180))
 
-    draw.line([(W // 2 - 250, 1570), (W // 2 + 250, 1570)], fill=FERN, width=2)
+    draw.line([(W // 2 - 260, 1650), (W // 2 + 260, 1650)], fill=FERN, width=2)
 
     # Feature tags
-    tags = ['266 Plants', 'All Zones', 'Weather-Aware', 'Harvest Tracking']
-    f_tag = fnt(BOLD, 36)
+    tags = ['267 Plants', 'All Zones', 'Weather-Aware', 'Harvest Tracking']
+    f_tag = fnt(BOLD, 34)
     widths = [draw.textbbox((0, 0), t, font=f_tag)[2] for t in tags]
-    total_w = sum(widths) + len(tags) * 28 + (len(tags) - 1) * 16
+    total_w = sum(widths) + len(tags) * 32 + (len(tags) - 1) * 16
     tx = (W - total_w) // 2
-    ty = 1616
+    ty = 1705
     for tag, tw in zip(tags, widths):
-        rr(draw, tx - 14, ty - 8, tx + tw + 14, ty + 46, 20, DARK_BG)
+        rr(draw, tx - 16, ty - 10, tx + tw + 16, ty + 48, 22, fill=DARK_BG, outline=FERN, width=2)
         draw.text((tx, ty), tag, fill=SAGE, font=f_tag)
-        tx += tw + 28 + 16
+        tx += tw + 32 + 16
 
-    text_cx(draw, 1730, 'Free to start. Pro for power growers.',
-            fnt(REG, 40), STONE)
+    text_cx(draw, 1840, 'Free to start. Pro for power growers.',
+            fnt(REG, 40), (150, 190, 168))
 
     # Bottom wordmark
-    rr(draw, W // 2 - 200, H - 176, W // 2 + 200, H - 56, 30, DARK_BG)
-    text_cx(draw, H - 162, 'GreenPlot',       fnt(BOLD, 52), SAGE)
-    text_cx(draw, H - 108, 'Garden Planner',  fnt(REG,  34), STONE)
+    rr(draw, W // 2 - 220, H - 196, W // 2 + 220, H - 64, 32, fill=DARK_BG, outline=FERN, width=2)
+    text_cx(draw, H - 178, 'GreenPlot',          fnt(BOLD, 52), SAGE)
+    text_cx(draw, H - 118, 'Garden Bed Planner', fnt(REG,  34), (150, 190, 168))
 
     img.save(os.path.join(OUT, '06_privacy.jpg'), quality=96)
     print('  ✓  06_privacy.jpg')
@@ -252,42 +303,26 @@ def build_privacy():
 # ── Run ─────────────────────────────────────────────────────────────────────
 print('Compositing App Store screenshots…')
 
-build('01_garden_grid.jpg',
-      f'{SHOTS}/gardengrid.PNG',
-      bg_col=(232, 245, 235),
-      headline_lines=['Your garden,', 'beautifully planned.'],
-      subline_lines=['Design your beds before', 'you dig a single hole.'],
-      dark=False)
+JOBS = [
+    ('01_garden_grid.jpg',   f'{SHOTS}/gardengrid.PNG',      (232, 245, 235),
+     ['Your garden,', 'beautifully planned.'],               ['Design your beds before', 'you dig a single hole.']),
+    ('02_plant_catalog.jpg', f'{SHOTS}/catalogue.PNG',       (216, 243, 220),
+     ['267 plants.', 'Every climate on earth.'],             ['From tomatoes to taro.', 'Basil to breadfruit.']),
+    ('03_plant_details.jpg', f'{SHOTS}/plantdetails.PNG',    (232, 245, 233),
+     ['Companion planting,', 'built right in.'],             ['Good neighbors, bad neighbors,', 'spacing, sun & heirloom varieties.']),
+    ('04_schedule.jpg',      f'{SHOTS}/schedule.PNG',        (227, 242, 253),
+     ['Watering on', 'autopilot.'],                          ['Rain in the forecast?', 'Your schedule adjusts automatically.']),
+    ('05_harvest.jpg',       f'{SHOTS}/harvest history.PNG', (241, 248, 233),
+     ['Track every', 'harvest.'],                            ['Log your yield. Watch your', 'garden improve every season.']),
+]
 
-build('02_plant_catalog.jpg',
-      f'{SHOTS}/catalogue.PNG',
-      bg_col=(216, 243, 220),
-      headline_lines=['266 plants.', 'Every climate on earth.'],
-      subline_lines=['From tomatoes to taro.', 'Basil to breadfruit.'],
-      dark=False)
-
-build('03_plant_details.jpg',
-      f'{SHOTS}/plantdetails.PNG',
-      bg_col=(232, 245, 233),
-      headline_lines=['Grown for', 'your exact zone.'],
-      subline_lines=['Frost dates, planting windows,', 'and zone viability — personalized.'],
-      dark=False)
-
-build('04_schedule.jpg',
-      f'{SHOTS}/schedule.PNG',
-      bg_col=(227, 242, 253),
-      headline_lines=['Watering on', 'autopilot.'],
-      subline_lines=['Rain in the forecast?', 'Your schedule adjusts automatically.'],
-      dark=False)
-
-build('05_harvest.jpg',
-      f'{SHOTS}/harvest history.PNG',
-      bg_col=(241, 248, 233),
-      headline_lines=['Track every', 'harvest.'],
-      subline_lines=['Log your yield. Watch your', 'garden improve every season.'],
-      dark=False)
+for out_name, shot_path, bg_col, headline_lines, subline_lines in JOBS:
+    if os.path.exists(shot_path):
+        build(out_name, shot_path, bg_col=bg_col, headline_lines=headline_lines, subline_lines=subline_lines, dark=False)
+    else:
+        print(f'  ⏭  {out_name} (source screenshot not found at {shot_path})')
 
 build_privacy()
 
-print(f'\nAll 6 saved to {OUT}/')
+print(f'\nDone → {OUT}/')
 print('Dimensions: 1290 × 2796 px  (iPhone 6.9" / 16 Pro Max)')

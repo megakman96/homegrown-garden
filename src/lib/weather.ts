@@ -1,8 +1,17 @@
 // Open-Meteo — free, no API key required
 // Docs: https://open-meteo.com/en/docs
+import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const BASE_URL = 'https://api.open-meteo.com/v1/forecast';
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+const WEATHER_CACHE_TTL_MS = 45 * 60 * 1000; // 45 minutes
+
+const weatherMemCache = new Map<string, { ts: number; data: WeatherData }>();
+
+function localDateKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export interface GeoResult {
   name: string;
@@ -53,7 +62,29 @@ export interface Location {
   name?: string;
 }
 
-export async function fetchWeather(location: Location): Promise<WeatherData> {
+export async function fetchWeather(location: Location, forceRefresh = false): Promise<WeatherData> {
+  const cacheKey = `gg:wx:${location.latitude.toFixed(2)},${location.longitude.toFixed(2)}`;
+  const now = Date.now();
+
+  if (!forceRefresh) {
+    const mem = weatherMemCache.get(cacheKey);
+    if (mem && now - mem.ts < WEATHER_CACHE_TTL_MS) {
+      return { ...mem.data, locationName: location.name ?? mem.data.locationName };
+    }
+    try {
+      const raw = Platform.OS === 'web'
+        ? localStorage.getItem(cacheKey)
+        : await AsyncStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { ts: number; data: WeatherData };
+        if (now - parsed.ts < WEATHER_CACHE_TTL_MS) {
+          weatherMemCache.set(cacheKey, parsed);
+          return { ...parsed.data, locationName: location.name ?? parsed.data.locationName };
+        }
+      }
+    } catch {}
+  }
+
   const params = new URLSearchParams({
     latitude: location.latitude.toFixed(4),
     longitude: location.longitude.toFixed(4),
@@ -74,7 +105,7 @@ export async function fetchWeather(location: Location): Promise<WeatherData> {
   if (!res.ok) throw new Error(`Weather API error: ${res.status}`);
   const json = await res.json();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDateKey();
 
   const days: WeatherDay[] = (json.daily.time as string[]).map((date, i) => {
     const precip = json.daily.precipitation_sum[i] ?? 0;
@@ -91,13 +122,23 @@ export async function fetchWeather(location: Location): Promise<WeatherData> {
     };
   });
 
-  return {
+  const data: WeatherData = {
     timezone: json.timezone,
     latitude: json.latitude,
     longitude: json.longitude,
     days,
     locationName: location.name,
   };
+
+  const entry = { ts: now, data };
+  weatherMemCache.set(cacheKey, entry);
+  try {
+    const serialized = JSON.stringify(entry);
+    if (Platform.OS === 'web') localStorage.setItem(cacheKey, serialized);
+    else await AsyncStorage.setItem(cacheKey, serialized);
+  } catch {}
+
+  return data;
 }
 
 export function getBrowserLocation(): Promise<Location> {
@@ -116,48 +157,59 @@ export function getBrowserLocation(): Promise<Location> {
 
 const LOCATION_KEY = 'garden_weather_location';
 
-export async function saveLocation(loc: Location): Promise<void> {
+async function setLocal(key: string, value: string): Promise<void> {
   try {
-    const { setItemAsync } = await import('expo-secure-store');
-    await setItemAsync(LOCATION_KEY, JSON.stringify(loc));
-  } catch {
-    // web fallback
-    try { localStorage.setItem(LOCATION_KEY, JSON.stringify(loc)); } catch {}
-  }
+    if (Platform.OS === 'web') { localStorage.setItem(key, value); return; }
+    await AsyncStorage.setItem(key, value);
+  } catch {}
+}
+
+async function getLocalWithLegacyFallback(key: string): Promise<string | null> {
+  try {
+    if (Platform.OS === 'web') return localStorage.getItem(key);
+    const v = await AsyncStorage.getItem(key);
+    if (v) return v;
+    // Migrate legacy values previously stored in iOS Keychain (SecureStore)
+    const { getItemAsync, deleteItemAsync } = await import('expo-secure-store');
+    const legacy = await getItemAsync(key);
+    if (legacy) {
+      await AsyncStorage.setItem(key, legacy);
+      await deleteItemAsync(key).catch(() => {});
+      return legacy;
+    }
+  } catch {}
+  return null;
+}
+
+async function removeLocal(key: string): Promise<void> {
+  try {
+    if (Platform.OS === 'web') { localStorage.removeItem(key); return; }
+    await AsyncStorage.removeItem(key);
+    const { deleteItemAsync } = await import('expo-secure-store');
+    await deleteItemAsync(key).catch(() => {});
+  } catch {}
+}
+
+export async function saveLocation(loc: Location): Promise<void> {
+  await setLocal(LOCATION_KEY, JSON.stringify(loc));
 }
 
 export async function loadSavedLocation(): Promise<Location | null> {
   try {
-    const { getItemAsync } = await import('expo-secure-store');
-    const raw = await getItemAsync(LOCATION_KEY);
+    const raw = await getLocalWithLegacyFallback(LOCATION_KEY);
     if (raw) return JSON.parse(raw);
-  } catch {
-    try {
-      const raw = localStorage.getItem(LOCATION_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch {}
-  }
+  } catch {}
   return null;
 }
 
 export async function clearSavedLocation(): Promise<void> {
-  try {
-    const { deleteItemAsync } = await import('expo-secure-store');
-    await deleteItemAsync(LOCATION_KEY);
-  } catch {
-    try { localStorage.removeItem(LOCATION_KEY); } catch {}
-  }
+  await removeLocal(LOCATION_KEY);
 }
 
 export async function saveGardenLocation(gardenId: string, loc: Location): Promise<void> {
   const key = `garden_location_${gardenId}`;
-  try {
-    const { setItemAsync } = await import('expo-secure-store');
-    await setItemAsync(key, JSON.stringify(loc));
-  } catch {
-    try { localStorage.setItem(key, JSON.stringify(loc)); } catch {}
-  }
-  // Also persist to PocketBase so shared users can read the location
+  await setLocal(key, JSON.stringify(loc));
+  // Also persist to PocketBase so shared users and other devices stay in sync
   try {
     const { pb } = await import('./pb');
     if (pb.authStore.isValid) {
@@ -167,19 +219,14 @@ export async function saveGardenLocation(gardenId: string, loc: Location): Promi
 }
 
 export async function loadGardenLocation(garden: { id: string; location_json?: string | null }): Promise<Location | null> {
-  // Check localStorage first — this reflects the user's most recent explicit choice
-  // even when PocketBase's location_json hasn't been updated yet (missing field schema).
   const key = `garden_location_${garden.id}`;
   try {
-    const { getItemAsync } = await import('expo-secure-store');
-    const raw = await getItemAsync(key);
-    if (raw) { const p = JSON.parse(raw); if (p?.latitude != null) return p as Location; }
-  } catch {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) { const p = JSON.parse(raw); if (p?.latitude != null) return p as Location; }
-    } catch {}
-  }
+    const raw = await getLocalWithLegacyFallback(key);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p?.latitude != null) return p as Location;
+    }
+  } catch {}
   // Fall back to PocketBase field
   if (garden.location_json) {
     try {

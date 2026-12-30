@@ -7,7 +7,7 @@
  *     - plant_key  (Plain text, required, unique)
  *     - image      (File, max 1 file, accept image/*)
  *   Rules: listRule = "", viewRule = "" (public read so app can fetch)
- *          createRule / updateRule / deleteRule = @request.auth.id != "" (auth required to write)
+ *          createRule / updateRule / deleteRule = admin-only (restricted in PocketBase)
  */
 
 import { pb, fileUrl } from './pb';
@@ -73,7 +73,7 @@ export async function uploadPlantIcon(
   let existing: any = null;
   try {
     const results = await pb.collection('plant_icons').getList(1, 1, {
-      filter: `plant_key = "${plantKey}"`,
+      filter: pb.filter('plant_key = {:key}', { key: plantKey }),
       requestKey: null,
     });
     if (results.items.length > 0) existing = results.items[0];
@@ -109,7 +109,7 @@ export async function uploadPlantIcon(
 export async function deletePlantIcon(plantKey: string): Promise<void> {
   try {
     const results = await pb.collection('plant_icons').getList(1, 1, {
-      filter: `plant_key = "${plantKey}"`,
+      filter: pb.filter('plant_key = {:key}', { key: plantKey }),
       requestKey: null,
     });
     if (results.items.length > 0) {

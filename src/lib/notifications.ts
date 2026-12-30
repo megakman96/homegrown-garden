@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Plant } from './types';
 import { loadNotificationSettings } from './notification-settings';
+import { loadBirthdayAsync } from '@/contexts/theme-context';
 import { logError } from './error-log';
 import { pb } from './pb';
 
@@ -90,7 +92,9 @@ async function cancelLegacyNotifications() {
     const legacy = all.filter(n =>
       n.identifier.startsWith('water_day_') ||
       n.identifier.startsWith('harvest_day_') ||
-      n.identifier.startsWith('sow_day_')
+      n.identifier.startsWith('sow_day_') ||
+      n.identifier === 'daily_checkin' ||
+      n.identifier.startsWith('daily_checkin_')
     );
     await Promise.all(legacy.map(n =>
       Notifications.cancelScheduledNotificationAsync(n.identifier).catch(() => {})
@@ -98,88 +102,87 @@ async function cancelLegacyNotifications() {
   } catch {}
 }
 
-// ── Daily digest — ONE notification per day ───────────────────────────────────
-// Content reflects what's due based on plant data at the time of scheduling.
-// Rescheduled on every app open and on every plant change.
+// ── 7-day dynamic daily digest ────────────────────────────────────────────────
+// Schedules up to 7 individual date-triggered notifications computed from each
+// plant's actual watering & harvest due dates for that day, so messages never
+// go stale even if the user doesn't open the app for several days.
 
-async function scheduleDailyDigest(plants: Plant[]) {
-  const Notifications = await import('expo-notifications');
-  const settings = await loadNotificationSettings();
-  const id = 'daily_checkin';
+function digestMessageForDate(plants: Plant[], targetDay: Date, hour: number): { title: string; body: string } {
+  const dayStart = new Date(targetDay.getFullYear(), targetDay.getMonth(), targetDay.getDate());
+  const dayKey = localDateKey(dayStart);
 
-  if (!settings.masterEnabled || !settings.dailyCheckIn.enabled) {
-    await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
-    return;
-  }
-
-  const now = new Date();
-  const todayStr = localDateKey(now);
-
-  // Plants that need water today or are overdue (exclude dead/harvested)
   const needsWater = plants.filter(p => {
     if (p.health_status === 'dead' || p.health_status === 'harvested') return false;
     if (!p.last_watered || !p.water_interval_days) return false;
     const due = new Date(p.last_watered);
     due.setDate(due.getDate() + p.water_interval_days);
     due.setHours(0, 0, 0, 0);
-    return localDateKey(due) <= todayStr;
+    return localDateKey(due) <= dayKey;
   });
 
-  // Plants approaching or ready for harvest (within 3 days, exclude dead)
   const harvestSoon = plants.filter(p => {
-    if (p.health_status === 'dead') return false;
+    if (p.health_status === 'dead' || p.health_status === 'harvested') return false;
     if (!p.expected_harvest_date) return false;
     const harvestDate = new Date(p.expected_harvest_date);
     harvestDate.setHours(0, 0, 0, 0);
-    const daysUntil = Math.round((harvestDate.getTime() - now.setHours(0, 0, 0, 0)) / 86_400_000);
+    const daysUntil = Math.round((harvestDate.getTime() - dayStart.getTime()) / 86_400_000);
     return daysUntil >= 0 && daysUntil <= 3;
   });
 
-  let title: string;
-  let body: string;
-
   if (needsWater.length > 0 && harvestSoon.length > 0) {
-    title = '🌱 Garden needs attention';
-    body = `${needsWater.length} plant${needsWater.length > 1 ? 's' : ''} to water · ${harvestSoon.length} ready to harvest`;
-  } else if (needsWater.length > 0) {
-    title = needsWater.length === 1
-      ? `💧 ${needsWater[0].name} needs water`
-      : `💧 ${needsWater.length} plants need water`;
-    body = needsWater.length === 1
-      ? 'Time to give it a drink!'
-      : needsWater.map(p => p.name).join(', ');
-  } else if (harvestSoon.length > 0) {
-    title = harvestSoon.length === 1
-      ? `🧺 ${harvestSoon[0].name} is ready to harvest`
-      : `🧺 ${harvestSoon.length} plants ready to harvest`;
-    body = 'Head to your garden when you get a chance.';
-  } else {
-    const h = settings.dailyCheckIn.hour;
-    const greeting = h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening';
-    const firstName = ((pb.authStore.model as any)?.name as string | undefined)?.split(' ')[0]?.trim() || 'gardener';
-    title = `🌱 ${greeting}, ${firstName}!`;
-    body = 'Time to check on your garden.';
+    return {
+      title: '🌱 Garden needs attention',
+      body: `${needsWater.length} plant${needsWater.length > 1 ? 's' : ''} to water · ${harvestSoon.length} ready to harvest`,
+    };
+  }
+  if (needsWater.length > 0) {
+    return {
+      title: needsWater.length === 1
+        ? `💧 ${needsWater[0].name} needs water`
+        : `💧 ${needsWater.length} plants need water`,
+      body: needsWater.length === 1
+        ? 'Time to give it a drink!'
+        : needsWater.slice(0, 5).map(p => p.name).join(', ') + (needsWater.length > 5 ? ` +${needsWater.length - 5} more` : ''),
+    };
+  }
+  if (harvestSoon.length > 0) {
+    return {
+      title: harvestSoon.length === 1
+        ? `🧺 ${harvestSoon[0].name} is ready to harvest`
+        : `🧺 ${harvestSoon.length} plants ready to harvest`,
+      body: 'Head to your garden when you get a chance.',
+    };
   }
 
+  const greeting = hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : 'Good evening';
+  const firstName = ((pb.authStore.record ?? pb.authStore.model as any)?.name as string | undefined)?.split(' ')[0]?.trim() || 'gardener';
+  return {
+    title: `🌱 ${greeting}, ${firstName}!`,
+    body: 'Time to check on your garden.',
+  };
+}
+
+async function scheduleDailyDigest(plants: Plant[]) {
+  const settings = await loadNotificationSettings();
+
+  if (!settings.masterEnabled || !settings.dailyCheckIn.enabled) {
+    return;
+  }
+
+  const now = new Date();
   const h = settings.dailyCheckIn.hour;
+  const m = settings.dailyCheckIn.minute;
 
-  // Only reschedule if time or content changed
-  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-  const existing = scheduled.find(n => n.identifier === id);
-  if (existing) {
-    const t = existing.trigger as any;
-    const existingTitle = (existing.content as any)?.title ?? '';
-    if (t?.hour === h && t?.minute === settings.dailyCheckIn.minute && existingTitle === title) {
-      return;
-    }
-    await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+  for (let offset = 0; offset < 7; offset++) {
+    const fireAt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, h, m, 0, 0);
+    if (fireAt.getTime() <= now.getTime() + 30_000) continue; // skip already-passed slot today
+
+    const { title, body } = digestMessageForDate(plants, fireAt, h);
+    await scheduleLocal(`daily_checkin_${offset}`, title, body, {
+      type: 'date',
+      date: fireAt,
+    });
   }
-
-  await scheduleLocal(id, title, body, {
-    type: 'daily',
-    hour: h,
-    minute: settings.dailyCheckIn.minute,
-  });
 }
 
 // ── Birthday notification ─────────────────────────────────────────────────────
@@ -197,11 +200,10 @@ export async function scheduleBirthdayNotification() {
       return;
     }
 
-    const userId = (pb.authStore.model as any)?.id as string | undefined;
+    const userId = ((pb.authStore.record ?? pb.authStore.model) as any)?.id as string | undefined;
     if (!userId) { await Notifications.cancelScheduledNotificationAsync(id).catch(() => {}); return; }
 
-    const { getItemAsync } = await import('expo-secure-store');
-    const mmdd = await getItemAsync(`hg_bday_${userId}`).catch(() => null);
+    const mmdd = await loadBirthdayAsync(userId).catch(() => null);
     if (!mmdd) { await Notifications.cancelScheduledNotificationAsync(id).catch(() => {}); return; }
 
     const [m, d] = mmdd.split('/').map(Number);
@@ -246,7 +248,6 @@ export async function rescheduleAllNotifications(plants: Plant[], force = false)
 
   if (!force) {
     try {
-      const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
       const last = await AsyncStorage.getItem(RESCHEDULE_THROTTLE_KEY).catch(() => null);
       if (last && Date.now() - Number(last) < RESCHEDULE_THROTTLE_MS) return;
     } catch {}
@@ -257,7 +258,6 @@ export async function rescheduleAllNotifications(plants: Plant[], force = false)
   await scheduleBirthdayNotification();
 
   try {
-    const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
     await AsyncStorage.setItem(RESCHEDULE_THROTTLE_KEY, String(Date.now()));
   } catch {}
 }

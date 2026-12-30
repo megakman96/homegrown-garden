@@ -332,7 +332,7 @@ export default function PlanScreen() {
                   style={[styles.pickerRow, { borderBottomColor: border }, selected && { backgroundColor: isDark ? colors.bgElement : '#d8f3dc' }]}
                   onPress={() => togglePlant(key)}
                 >
-                  <PlantAvatar name={entry.name} size={32} />
+                  <PlantAvatar name={entry.name} category={entry.category} size={32} />
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.pickerName, { color: textPrim }]}>{entry.name}</Text>
                     <Text style={[styles.pickerMeta, { color: textSec }]}>
@@ -860,7 +860,16 @@ export default function PlanScreen() {
     <View style={[styles.container, { backgroundColor: bg }]}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={styles.mobileHeader}>
-          <Text style={[styles.pageTitle, { color: textPrim }]}>🗓️ Garden Plans</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <TouchableOpacity
+              onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/schedule' as any)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={{ paddingVertical: 4, paddingRight: 4 }}
+            >
+              <Text style={{ color: G.sage, fontSize: 17, fontWeight: '700' }}>‹ Back</Text>
+            </TouchableOpacity>
+            <Text style={[styles.pageTitle, { color: textPrim, fontSize: 22 }]}>🗓️ Season Plan</Text>
+          </View>
           <TouchableOpacity style={[styles.newPlanBtn, { borderColor: border }]} onPress={newPlan}>
             <Text style={[styles.newPlanBtnText, { color: textPrim }]}>+ New</Text>
           </TouchableOpacity>

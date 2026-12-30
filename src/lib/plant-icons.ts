@@ -183,13 +183,22 @@ const CATEGORY_DEFAULTS: Record<string, PlantIconDef> = {
   flower:    { emoji: '🌸', bg: '#fce4ec' },
 };
 
+const SORTED_ICON_ENTRIES = Object.entries(ICONS).sort((a, b) => b[0].length - a[0].length);
+
 export function getPlantIcon(plantName: string, category?: string): PlantIconDef {
   const key = plantName.toLowerCase().trim().replace(/\s+/g, '_').replace(/[^a-z_]/g, '');
   if (ICONS[key]) return ICONS[key];
 
-  // Try partial match
-  for (const [k, icon] of Object.entries(ICONS)) {
-    if (key.includes(k) || k.includes(key)) return icon;
+  // Match whole underscore-separated tokens first (e.g. "sweet_basil" -> "basil"),
+  // then longest suffix/word match so short keys like "pea" never hijack "spearmint".
+  const tokens = key.split('_').filter(Boolean);
+  for (const [k, icon] of SORTED_ICON_ENTRIES) {
+    if (tokens.includes(k)) return icon;
+  }
+  for (const [k, icon] of SORTED_ICON_ENTRIES) {
+    if (k.length >= 4 && (key.includes(k) || (key.length >= 4 && k.includes(key)))) {
+      return icon;
+    }
   }
 
   return CATEGORY_DEFAULTS[category ?? 'vegetable'] ?? { emoji: '🌱', bg: '#d3f9d8' };

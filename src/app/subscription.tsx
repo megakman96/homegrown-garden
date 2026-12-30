@@ -48,12 +48,12 @@ function freeTrialLength(pkg: any): string | null {
 }
 
 const FEATURES = [
-  { emoji: '🌻', label: 'Unlimited gardens', sub: 'Plan as many seasons as you want' },
+  { emoji: '🌻', label: 'Unlimited gardens & plants', sub: 'Plan every bed and season without limits' },
   { emoji: '📄', label: 'Print garden plans', sub: 'Printable grid layout + per-plant cards' },
-  { emoji: '🌦️', label: 'Weather-aware watering', sub: 'Rain forecasts adjust your schedule' },
+  { emoji: '🌦️', label: 'Weather-aware watering', sub: 'Local rain & heat forecasts adjust your schedule' },
   { emoji: '🤝', label: 'Garden sharing', sub: 'Collaborate with family & friends' },
-  { emoji: '📅', label: 'Season planner', sub: 'Frost dates, sow dates, harvest calendar' },
-  { emoji: '🔔', label: 'Smart notifications', sub: 'Watering, harvest & sowing reminders' },
+  { emoji: '📅', label: 'Season planner', sub: 'Frost dates, indoor seed-start & harvest calendar' },
+  { emoji: '📊', label: 'Multi-season insights', sub: 'Track every harvest year over year' },
 ];
 
 export default function SubscriptionScreen() {
@@ -81,9 +81,12 @@ export default function SubscriptionScreen() {
 
   async function handlePurchase() {
     if (!offerings) {
-      Alert.alert('Not available', Platform.OS === 'web'
-        ? 'Subscriptions require the iOS or Android app.'
-        : 'Subscriptions require a full app build (not Expo Go). Use the admin panel to grant yourself access during testing.');
+      Alert.alert(
+        'Subscriptions unavailable',
+        Platform.OS === 'web'
+          ? 'Subscriptions can be managed inside the GreenPlot iOS or Android app.'
+          : 'Could not reach the store right now. Please check your connection and try again.',
+      );
       return;
     }
     const pkg = findPackage(activeOffering(offerings), selectedPkg);
@@ -143,7 +146,13 @@ export default function SubscriptionScreen() {
           </PressableScale>
           <TouchableOpacity
             style={styles.manageBtn}
-            onPress={() => Linking.openURL('itms-apps://apps.apple.com/account/subscriptions')}
+            onPress={() =>
+              Linking.openURL(
+                Platform.OS === 'android'
+                  ? 'https://play.google.com/store/account/subscriptions'
+                  : 'itms-apps://apps.apple.com/account/subscriptions',
+              )
+            }
           >
             <Text style={[styles.manageText, { color: textSec }]}>Manage or cancel subscription</Text>
           </TouchableOpacity>
@@ -265,8 +274,8 @@ export default function SubscriptionScreen() {
 
         <Text style={[styles.legalText, { color: textSec }]}>
           {selectedTrial
-            ? `Payment charged to your App Store / Google Play account after the ${selectedTrial} trial.`
-            : 'Payment charged to your App Store / Google Play account at confirmation of purchase.'}
+            ? `Payment charged to your App Store / Google Play account after the ${selectedTrial} trial. `
+            : 'Payment charged to your App Store / Google Play account at confirmation of purchase. '}
           Subscription auto-renews unless cancelled 24h before renewal.
         </Text>
         <View style={styles.legalLinks}>

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type TempUnit = 'C' | 'F';
@@ -74,20 +75,26 @@ export function formatWeight(grams: number, unit: MeasureUnit): string {
 
 async function loadPref(key: string): Promise<string | null> {
   try {
-    const { getItemAsync } = await import('expo-secure-store');
-    return await getItemAsync(key);
-  } catch {
-    try { return localStorage.getItem(key); } catch { return null; }
-  }
+    if (Platform.OS === 'web') return localStorage.getItem(key);
+    const val = await AsyncStorage.getItem(key);
+    if (val != null) return val;
+    // Migrate legacy values stored in Keychain (SecureStore)
+    const { getItemAsync, deleteItemAsync } = await import('expo-secure-store');
+    const legacy = await getItemAsync(key);
+    if (legacy != null) {
+      await AsyncStorage.setItem(key, legacy);
+      await deleteItemAsync(key).catch(() => {});
+      return legacy;
+    }
+  } catch {}
+  return null;
 }
 
 async function savePref(key: string, value: string): Promise<void> {
   try {
-    const { setItemAsync } = await import('expo-secure-store');
-    await setItemAsync(key, value);
-  } catch {
-    try { localStorage.setItem(key, value); } catch {}
-  }
+    if (Platform.OS === 'web') { localStorage.setItem(key, value); return; }
+    await AsyncStorage.setItem(key, value);
+  } catch {}
 }
 
 const AppThemeContext = createContext<AppThemeCtx>({
@@ -169,12 +176,7 @@ export function loadBirthday(userId: string): string | null {
 }
 
 export async function loadBirthdayAsync(userId: string): Promise<string | null> {
-  try {
-    const { getItemAsync } = await import('expo-secure-store');
-    const val = await getItemAsync(`hg_bday_${userId}`);
-    if (val) return val;
-  } catch {}
-  try { return localStorage.getItem(`hg_bday_${userId}`); } catch { return null; }
+  return loadPref(`hg_bday_${userId}`);
 }
 
 export function isBirthdayToday(mmdd: string | null): boolean {

@@ -1,41 +1,76 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const K = {
-  list: (col: string, uid: string) => `gg:list:${col}:${uid}`,
+  list: (col: string, scope: string) => `gg:list:${col}:${scope}`,
   one:  (col: string, id: string)  => `gg:one:${col}:${id}`,
   queue: 'gg:sync_queue',
 };
 
 // ── List cache ────────────────────────────────────────────────────────────
 
-export async function cacheList(col: string, uid: string, data: any[]) {
-  await AsyncStorage.setItem(K.list(col, uid), JSON.stringify(data));
+export async function cacheList(col: string, scope: string, data: any[]) {
+  await AsyncStorage.setItem(K.list(col, scope), JSON.stringify(data));
 }
 
-export async function getCachedList(col: string, uid: string): Promise<any[]> {
-  const raw = await AsyncStorage.getItem(K.list(col, uid));
+export async function getCachedList(col: string, scope: string): Promise<any[]> {
+  const raw = await AsyncStorage.getItem(K.list(col, scope));
   return raw ? JSON.parse(raw) : [];
 }
 
-export async function patchCachedListItem(col: string, uid: string, id: string, data: any) {
-  const list = await getCachedList(col, uid);
-  const i = list.findIndex((r: any) => r.id === id);
-  if (i >= 0) {
-    list[i] = { ...list[i], ...data };
-    await cacheList(col, uid, list);
+async function listKeysForCollection(col: string): Promise<string[]> {
+  try {
+    const all = await AsyncStorage.getAllKeys();
+    const prefix = `gg:list:${col}:`;
+    return all.filter(k => k.startsWith(prefix));
+  } catch {
+    return [];
   }
 }
 
-export async function addToCachedList(col: string, uid: string, record: any) {
-  const list = await getCachedList(col, uid);
+export async function patchCachedListItem(col: string, _scope: string, id: string, data: any) {
+  const keys = await listKeysForCollection(col);
+  await Promise.all(keys.map(async (key) => {
+    try {
+      const raw = await AsyncStorage.getItem(key);
+      if (!raw) return;
+      const list = JSON.parse(raw);
+      const i = list.findIndex((r: any) => r.id === id);
+      if (i >= 0) {
+        list[i] = { ...list[i], ...data };
+        await AsyncStorage.setItem(key, JSON.stringify(list));
+      }
+    } catch {}
+  }));
+}
+
+export async function addToCachedList(col: string, scope: string, record: any) {
+  const list = await getCachedList(col, scope);
   if (!list.find((r: any) => r.id === record.id)) {
-    await cacheList(col, uid, [record, ...list]);
+    await cacheList(col, scope, [record, ...list]);
   }
 }
 
-export async function removeFromCachedList(col: string, uid: string, id: string) {
-  const list = await getCachedList(col, uid);
-  await cacheList(col, uid, list.filter((r: any) => r.id !== id));
+export async function removeFromCachedList(col: string, _scope: string, id: string) {
+  const keys = await listKeysForCollection(col);
+  await Promise.all(keys.map(async (key) => {
+    try {
+      const raw = await AsyncStorage.getItem(key);
+      if (!raw) return;
+      const list = JSON.parse(raw);
+      const filtered = list.filter((r: any) => r.id !== id);
+      if (filtered.length !== list.length) {
+        await AsyncStorage.setItem(key, JSON.stringify(filtered));
+      }
+    } catch {}
+  }));
+}
+
+export async function clearAllOfflineCaches() {
+  try {
+    const all = await AsyncStorage.getAllKeys();
+    const toRemove = all.filter(k => k.startsWith('gg:'));
+    if (toRemove.length) await AsyncStorage.multiRemove(toRemove);
+  } catch {}
 }
 
 // ── Single-record cache ───────────────────────────────────────────────────

@@ -2,34 +2,16 @@ import PocketBase, { AsyncAuthStore, LocalAuthStore } from 'pocketbase';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const PB_URL = process.env.EXPO_PUBLIC_PB_URL!;
+export const PB_URL = process.env.EXPO_PUBLIC_PB_URL!;
 const STORE_KEY = 'pb_auth';
 const INSTALL_FLAG = 'app_installed_v1';
-
-// AsyncStorage is wiped on uninstall; SecureStore (Keychain) is not.
-// On first launch after a fresh install, clear any stale Keychain credentials
-// so the user is prompted to log in again.
-async function clearStaleKeychainIfFreshInstall() {
-  if (Platform.OS === 'web') return;
-  try {
-    const flag = await AsyncStorage.getItem(INSTALL_FLAG);
-    if (!flag) {
-      const SecureStore = require('expo-secure-store');
-      await SecureStore.deleteItemAsync(STORE_KEY);
-      await AsyncStorage.setItem(INSTALL_FLAG, '1');
-    }
-  } catch {}
-}
-
-clearStaleKeychainIfFreshInstall();
 
 function createStore() {
   if (Platform.OS === 'web') {
     return new LocalAuthStore(STORE_KEY);
   }
   // SecureStore.getItem is synchronous on iOS/Android — pass the stored token as
-  // `initial` so AsyncAuthStore restores the session immediately on startup
-  // instead of always starting unauthenticated.
+  // `initial` so AsyncAuthStore restores the session on startup.
   const SecureStore = require('expo-secure-store');
   return new AsyncAuthStore({
     save: async (serialized) => {
@@ -44,6 +26,24 @@ function createStore() {
 
 export const pb = new PocketBase(PB_URL, createStore());
 pb.autoCancellation(false);
+
+// AsyncStorage is wiped on uninstall; iOS Keychain (SecureStore) is not.
+// On first launch after a fresh install, clear any stale Keychain credentials
+// AND the in-memory authStore before AuthGuard decides where to route.
+async function clearStaleKeychainIfFreshInstall(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const flag = await AsyncStorage.getItem(INSTALL_FLAG);
+    if (!flag) {
+      const SecureStore = require('expo-secure-store');
+      await SecureStore.deleteItemAsync(STORE_KEY);
+      pb.authStore.clear();
+      await AsyncStorage.setItem(INSTALL_FLAG, '1');
+    }
+  } catch {}
+}
+
+export const pbReady: Promise<void> = clearStaleKeychainIfFreshInstall();
 
 // Auto-clear stale token on 401 so AuthGuard redirects to login
 pb.afterSend = (response, data) => {

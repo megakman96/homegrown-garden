@@ -10,9 +10,14 @@
     },
     "preview": {
       "distribution": "internal",
+      "channel": "preview",
       "ios": {
         "simulator": false
       }
+    },
+    "testflight": {
+      "autoIncrement": true,
+      "channel": "testflight"
     },
     "apk": {
       "distribution": "internal",

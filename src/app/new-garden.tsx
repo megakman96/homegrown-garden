@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import {
   View, Text, StyleSheet, TextInput, ScrollView,
@@ -68,12 +68,21 @@ function MiniGridPreview({ garden, plants }: { garden: Garden; plants: Plant[] }
   const PREVIEW_W = 256;
   const cellSize = Math.max(8, Math.min(22, Math.floor(PREVIEW_W / Math.max(garden.cols, 1))));
   const lyt = layoutFromGarden(garden);
+  const plantByCell = useMemo(() => {
+    const m = new Map<string, Plant>();
+    for (const p of plants) {
+      if (p.row != null && p.col != null && !m.has(`${p.row}:${p.col}`)) {
+        m.set(`${p.row}:${p.col}`, p);
+      }
+    }
+    return m;
+  }, [plants]);
   return (
     <View style={{ borderRadius: 8, overflow: 'hidden', alignSelf: 'center' }}>
       {Array.from({ length: garden.rows }).map((_, row) => (
         <View key={row} style={{ flexDirection: 'row' }}>
           {Array.from({ length: garden.cols }).map((_, col) => {
-            const plant = plants.find(p => p.row === row && p.col === col);
+            const plant = plantByCell.get(`${row}:${col}`);
             const tileState = lyt?.[row]?.[col] ?? 'inactive';
             const isInactive = tileState === 'inactive';
             const tileBg = plant
@@ -251,9 +260,9 @@ export default function NewGardenScreen() {
     setTemplatePickerIdx(0);
     setShowTemplatePicker(true);
     try {
-      const gardenList = await pb.collection('gardens').getFullList({ filter: `user_id = "${user.id}"` });
+      const gardenList = await pb.collection('gardens').getFullList({ filter: pb.filter('user_id = {:uid}', { uid: user.id }) });
       const entries = await Promise.all((gardenList as any[]).map(async g => {
-        const plants = await pb.collection('plants').getFullList({ filter: `garden_id = "${g.id}"` }).catch(() => []);
+        const plants = await pb.collection('plants').getFullList({ filter: pb.filter('garden_id = {:gid}', { gid: g.id }) }).catch(() => []);
         return { garden: g as any as Garden, plants: plants as any as Plant[] };
       }));
       setTemplatePickerGardens(entries);

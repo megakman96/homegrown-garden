@@ -25,31 +25,51 @@ export const REVENUECAT_API_KEY_ANDROID = 'test_nAYeLrnFeNqsVeXKFKcuOFMGbqO';
 export const ENTITLEMENT_ID = 'premium';
 
 let initialized = false;
+let configuredUserId: string | null = null;
 let initPromise: Promise<void> | null = null;
 
-// Configuring the RevenueCat SDK is async (dynamic import + native setup), but
-// _layout.tsx fires this off without awaiting it as soon as the user is known.
-// Screens that need purchases (e.g. the subscription paywall) can mount and
-// call getOfferings()/purchasePackage() before that configure() call lands —
-// which previously made them silently see `initialized === false` and fail
-// with "Subscriptions require a full app build" or "Package not found" even
-// on a real device build. Cache the in-flight promise so every caller awaits
-// the same configuration instead of racing it.
+// Configure RevenueCat once, and switch appUserID via logIn() whenever a
+// different user signs in on the same device so entitlements never leak across accounts.
 export function initPurchases(userId: string): Promise<void> {
   if (Platform.OS === 'web') return Promise.resolve();
-  if (initPromise) return initPromise;
-  initPromise = (async () => {
+  if (initialized && configuredUserId === userId) return Promise.resolve();
+
+  const run = async () => {
+    if (initPromise) await initPromise.catch(() => {});
     const apiKey = Platform.OS === 'ios' ? REVENUECAT_API_KEY_IOS : REVENUECAT_API_KEY_ANDROID;
     if (apiKey.startsWith('appl_REPLACE') || apiKey.startsWith('goog_REPLACE')) return;
     try {
       const Purchases = (await import('react-native-purchases')).default;
-      Purchases.configure({ apiKey, appUserID: userId });
-      initialized = true;
+      if (!initialized) {
+        Purchases.configure({ apiKey, appUserID: userId });
+        initialized = true;
+        configuredUserId = userId;
+      } else if (configuredUserId !== userId) {
+        await Purchases.logIn(userId);
+        configuredUserId = userId;
+      }
     } catch (e) {
       logError(e, 'subscription:initPurchases');
     }
-  })();
+  };
+
+  initPromise = run();
   return initPromise;
+}
+
+export async function logoutPurchases(): Promise<void> {
+  if (Platform.OS === 'web' || !initialized) return;
+  try {
+    await ensureInitialized();
+    const Purchases = (await import('react-native-purchases')).default;
+    const isAnon = await Purchases.isAnonymous().catch(() => true);
+    if (!isAnon) {
+      await Purchases.logOut();
+    }
+    configuredUserId = null;
+  } catch (e) {
+    logError(e, 'subscription:logoutPurchases');
+  }
 }
 
 async function ensureInitialized() {

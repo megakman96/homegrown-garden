@@ -51,18 +51,22 @@ export default function StatisticsScreen() {
         </TouchableOpacity>
       ),
     });
+  }, [isDark, colors]);
+
+  useEffect(() => {
     if (!user) return;
     loadStats();
-  }, [user, isDark]);
+  }, [user]);
 
   async function loadStats() {
     if (!user) return;
     setLoading(true);
     try {
+      const uidFilter = pb.filter('user_id = {:uid}', { uid: user.id });
       const [harvests, plants, sharedGardenRecords] = await Promise.all([
-        pb.collection('harvests').getFullList({ filter: `user_id = "${user.id}"` }),
-        pb.collection('plants').getFullList({ filter: `user_id = "${user.id}"` }),
-        pb.collection('garden_shares').getFullList({ filter: `owner_id = "${user.id}"` }),
+        pb.collection('harvests').getFullList({ filter: uidFilter }).catch(() => []),
+        pb.collection('plants').getFullList({ filter: uidFilter }).catch(() => []),
+        pb.collection('garden_shares').getFullList({ filter: pb.filter('owner_id = {:uid}', { uid: user.id }) }).catch(() => []),
       ]);
 
       const plantMap = new Map<string, any>(plants.map((p: any) => [p.id, p]));

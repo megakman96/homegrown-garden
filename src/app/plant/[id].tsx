@@ -15,6 +15,7 @@ import { useAppTheme, formatLength, formatPrecip, formatWeight } from '@/context
 import { usePremium } from '@/hooks/use-premium';
 import type { Plant, Harvest, HealthStatus } from '@/lib/types';
 import { addActivityEntryAsync } from '@/lib/activity-log';
+import { maybePromptReviewAfterHarvest } from '@/lib/review-prompt';
 import { generateSinglePlantPdf } from '@/lib/garden-pdf';
 import { findPlantKey, PLANT_CATALOG, SUN_LABELS, SUN_EMOJIS, FILLER_PLANTS, getFillerSuggestions } from '@/lib/plant-catalog';
 import { HEALTH_ISSUES, encodeSickReason, stripSickReason, parseSickReason, type HealthIssue } from '@/lib/plant-health';
@@ -136,7 +137,7 @@ export default function PlantDetailScreen() {
       })
       .catch((e) => setLoadError(e?.message ?? 'Could not load plant'));
 
-    offlineList('harvests', user?.id ?? '', `plant_id = "${id}"`)
+    offlineList('harvests', `${user?.id ?? ''}:${id}`, pb.filter('plant_id = {:pid}', { pid: id }))
       .then((h) => setHarvests(h as any))
       .catch(() => {});
 
@@ -196,6 +197,7 @@ export default function PlantDetailScreen() {
       setShowHarvest(false);
       setHarvestCount(1);
       setHarvestNotes('');
+      maybePromptReviewAfterHarvest();
     } catch (e: any) {
       logError(e, 'harvest:create');
       const pbFields = e?.data?.data ?? e?.data;

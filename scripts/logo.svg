@@ -1,40 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- Background circle -->
-  <circle cx="256" cy="256" r="256" fill="#1b4332"/>
+  <!-- Full-bleed square background (required by iOS App Store — no transparent corners) -->
+  <rect width="512" height="512" fill="#1b4332"/>
+
+  <!-- Subtle radial depth glow -->
+  <circle cx="256" cy="240" r="205" fill="#214e3b" opacity="0.55"/>
 
   <!-- House body -->
-  <rect x="156" y="260" width="200" height="150" rx="8" fill="#d8f3dc"/>
+  <rect x="148" y="262" width="216" height="156" rx="10" fill="#d8f3dc"/>
   <!-- House door -->
-  <rect x="226" y="330" width="60" height="80" rx="6" fill="#2d6a4f"/>
+  <rect x="224" y="334" width="64" height="84" rx="8" fill="#2d6a4f"/>
   <!-- House roof -->
-  <polygon points="256,120 130,265 382,265" fill="#52b788"/>
+  <polygon points="256,114 120,268 392,268" fill="#52b788"/>
   <!-- Roof ridge cap -->
-  <rect x="240" y="118" width="32" height="16" rx="4" fill="#40916c"/>
+  <rect x="238" y="110" width="36" height="16" rx="5" fill="#40916c"/>
   <!-- Chimney -->
-  <rect x="310" y="140" width="26" height="60" rx="4" fill="#40916c"/>
+  <rect x="316" y="138" width="28" height="62" rx="5" fill="#40916c"/>
 
-  <!-- Flower stem (centered on door top area) -->
-  <line x1="256" y1="330" x2="256" y2="230" stroke="#52b788" stroke-width="8" stroke-linecap="round"/>
+  <!-- Flower stem -->
+  <line x1="256" y1="334" x2="256" y2="230" stroke="#40916c" stroke-width="9" stroke-linecap="round"/>
   <!-- Leaves -->
-  <ellipse cx="238" cy="290" rx="22" ry="10" fill="#74c69d" transform="rotate(-30 238 290)"/>
-  <ellipse cx="274" cy="270" rx="22" ry="10" fill="#74c69d" transform="rotate(30 274 270)"/>
+  <ellipse cx="236" cy="294" rx="22" ry="10" fill="#52b788" transform="rotate(-30 236 294)"/>
+  <ellipse cx="276" cy="276" rx="22" ry="10" fill="#74c69d" transform="rotate(30 276 276)"/>
 
-  <!-- Flower petals -->
-  <ellipse cx="256" cy="200" rx="18" ry="32" fill="#b7e4c7" opacity="0.9"/>
-  <ellipse cx="256" cy="200" rx="18" ry="32" fill="#b7e4c7" opacity="0.9" transform="rotate(45 256 230)"/>
-  <ellipse cx="256" cy="200" rx="18" ry="32" fill="#b7e4c7" opacity="0.9" transform="rotate(90 256 230)"/>
-  <ellipse cx="256" cy="200" rx="18" ry="32" fill="#b7e4c7" opacity="0.9" transform="rotate(135 256 230)"/>
-  <ellipse cx="256" cy="200" rx="18" ry="32" fill="#d8f3dc" opacity="0.7" transform="rotate(22.5 256 230)"/>
-  <ellipse cx="256" cy="200" rx="18" ry="32" fill="#d8f3dc" opacity="0.7" transform="rotate(67.5 256 230)"/>
-  <ellipse cx="256" cy="200" rx="18" ry="32" fill="#d8f3dc" opacity="0.7" transform="rotate(112.5 256 230)"/>
-  <ellipse cx="256" cy="200" rx="18" ry="32" fill="#d8f3dc" opacity="0.7" transform="rotate(157.5 256 230)"/>
-  <!-- Flower center -->
-  <circle cx="256" cy="230" r="22" fill="#f9c74f"/>
-  <circle cx="256" cy="230" r="14" fill="#f8961e"/>
+  <!-- Symmetric 8-petal flower centered at (256, 224) -->
+  <g transform="translate(256 224)">
+    <ellipse cx="0" cy="-32" rx="15" ry="26" fill="#d8f3dc" opacity="0.88" transform="rotate(0)"/>
+    <ellipse cx="0" cy="-32" rx="15" ry="26" fill="#b7e4c7" opacity="0.92" transform="rotate(45)"/>
+    <ellipse cx="0" cy="-32" rx="15" ry="26" fill="#d8f3dc" opacity="0.88" transform="rotate(90)"/>
+    <ellipse cx="0" cy="-32" rx="15" ry="26" fill="#b7e4c7" opacity="0.92" transform="rotate(135)"/>
+    <ellipse cx="0" cy="-32" rx="15" ry="26" fill="#d8f3dc" opacity="0.88" transform="rotate(180)"/>
+    <ellipse cx="0" cy="-32" rx="15" ry="26" fill="#b7e4c7" opacity="0.92" transform="rotate(225)"/>
+    <ellipse cx="0" cy="-32" rx="15" ry="26" fill="#d8f3dc" opacity="0.88" transform="rotate(270)"/>
+    <ellipse cx="0" cy="-32" rx="15" ry="26" fill="#b7e4c7" opacity="0.92" transform="rotate(315)"/>
+    <circle cx="0" cy="0" r="22" fill="#f9c74f"/>
+    <circle cx="0" cy="0" r="13" fill="#f8961e"/>
+  </g>
 
-  <!-- Small decorative dots -->
-  <circle cx="150" cy="380" r="6" fill="#74c69d" opacity="0.6"/>
-  <circle cx="362" cy="390" r="5" fill="#74c69d" opacity="0.6"/>
-  <circle cx="135" cy="340" r="4" fill="#95d5b2" opacity="0.5"/>
-  <circle cx="375" cy="350" r="4" fill="#95d5b2" opacity="0.5"/>
+  <!-- Subtle botanical accents -->
+  <circle cx="118" cy="378" r="6" fill="#74c69d" opacity="0.55"/>
+  <circle cx="394" cy="388" r="5" fill="#74c69d" opacity="0.55"/>
+  <circle cx="104" cy="336" r="4" fill="#95d5b2" opacity="0.45"/>
+  <circle cx="408" cy="340" r="4" fill="#95d5b2" opacity="0.45"/>
 </svg>

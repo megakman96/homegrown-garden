@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-PROXMOX="root@192.168.2.2"
-LXC_ID="112"
+PROXMOX="${PROXMOX_HOST:-root@192.168.2.2}"
+LXC_ID="${LXC_ID:-112}"
 DIST="$(dirname "$0")/../dist"
 
 echo "🔍 Getting tunnel URL from LXC $LXC_ID..."
@@ -43,16 +43,23 @@ cd "$(dirname "$0")/.."
 npx expo export --platform web
 node scripts/inject-pwa.js
 
-echo "📤 Deploying to LXC $LXC_ID..."
-# Stage on Proxmox host then copy into container
-ssh "$PROXMOX" "rm -rf /tmp/hg-deploy && mkdir -p /tmp/hg-deploy"
+echo "📤 Deploying atomically to LXC $LXC_ID..."
+ssh "$PROXMOX" "rm -rf /tmp/hg-deploy /tmp/hg-deploy.tar.gz && mkdir -p /tmp/hg-deploy"
 scp -r dist/* "$PROXMOX:/tmp/hg-deploy/"
 ssh "$PROXMOX" "
-  cd /tmp/hg-deploy
-  tar czf /tmp/hg-deploy.tar.gz .
+  set -e
+  tar czf /tmp/hg-deploy.tar.gz -C /tmp/hg-deploy .
   pct push $LXC_ID /tmp/hg-deploy.tar.gz /tmp/hg-deploy.tar.gz
-  pct exec $LXC_ID -- bash -c 'rm -rf /opt/homegrown/dist && mkdir -p /opt/homegrown/dist && tar xzf /tmp/hg-deploy.tar.gz -C /opt/homegrown/dist/'
-  rm -f /tmp/hg-deploy.tar.gz /tmp/hg-deploy.tar.gz
+  pct exec $LXC_ID -- bash -c '
+    set -e
+    rm -rf /opt/homegrown/dist.new /opt/homegrown/dist.old
+    mkdir -p /opt/homegrown/dist.new
+    tar xzf /tmp/hg-deploy.tar.gz -C /opt/homegrown/dist.new/
+    if [ -d /opt/homegrown/dist ]; then mv /opt/homegrown/dist /opt/homegrown/dist.old; fi
+    mv /opt/homegrown/dist.new /opt/homegrown/dist
+    rm -rf /opt/homegrown/dist.old /tmp/hg-deploy.tar.gz
+  '
+  rm -rf /tmp/hg-deploy /tmp/hg-deploy.tar.gz
 "
 
 echo ""

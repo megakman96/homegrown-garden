@@ -11,8 +11,7 @@ import Animated, {
 import { PressableScale } from '@/components/ui/PressableScale';
 import { FadeInView } from '@/components/ui/FadeInView';
 import { pb } from '@/lib/pb';
-import { G, Spring, Shadow, R } from '@/constants/theme';
-import { saveBirthday } from '@/contexts/theme-context';
+import { G, Shadow, R } from '@/constants/theme';
 
 const TAGLINES = [
   'Grow something beautiful 🌸',
@@ -37,7 +36,6 @@ export default function LoginScreen() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [taglineIdx] = useState(() => Math.floor(Math.random() * TAGLINES.length));
   const [firstName, setFirstName] = useState('');
-  const [birthday, setBirthday] = useState(''); // MM/DD
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [forgotMode, setForgotMode] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
@@ -91,8 +89,6 @@ export default function LoginScreen() {
           emailVisibility: true,
         });
         await pb.collection('users').authWithPassword(email, password);
-        const uid = (pb.authStore.model as any)?.id;
-        if (uid && birthday.trim()) saveBirthday(uid, birthday.trim());
       } else {
         await pb.collection('users').authWithPassword(email, password);
       }
@@ -204,32 +200,18 @@ export default function LoginScreen() {
             )}
 
             {isSignUp && (
-              <>
-                <View style={styles.inputWrap}>
-                  <Text style={styles.label}>First Name</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Your first name"
-                    placeholderTextColor={G.stone}
-                    value={firstName}
-                    onChangeText={setFirstName}
-                    autoCapitalize="words"
-                    autoComplete="given-name"
-                  />
-                </View>
-                <View style={styles.inputWrap}>
-                  <Text style={styles.label}>Birthday <Text style={{ fontWeight: '400', textTransform: 'none' }}>(optional)</Text></Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="MM/DD  e.g. 03/15"
-                    placeholderTextColor={G.stone}
-                    value={birthday}
-                    onChangeText={setBirthday}
-                    keyboardType="numbers-and-punctuation"
-                    maxLength={5}
-                  />
-                </View>
-              </>
+              <View style={styles.inputWrap}>
+                <Text style={styles.label}>First Name <Text style={{ fontWeight: '400', textTransform: 'none' }}>(optional)</Text></Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Your first name"
+                  placeholderTextColor={G.stone}
+                  value={firstName}
+                  onChangeText={setFirstName}
+                  autoCapitalize="words"
+                  autoComplete="given-name"
+                />
+              </View>
             )}
 
             <View style={styles.inputWrap}>
@@ -301,7 +283,7 @@ export default function LoginScreen() {
             </PressableScale>
 
             <PressableScale
-              onPress={() => { setIsSignUp(v => !v); setErrorMsg(null); setFirstName(''); setBirthday(''); setConfirmPassword(''); }}
+              onPress={() => { setIsSignUp(v => !v); setErrorMsg(null); setFirstName(''); setConfirmPassword(''); }}
               style={styles.switchBtn}
               haptic={false}
             >

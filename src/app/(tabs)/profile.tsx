@@ -9,6 +9,9 @@ import { useAuth } from '@/hooks/use-auth';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useAppTheme, saveBirthday, loadBirthdayAsync, type ThemeMode, type TempUnit, type MeasureUnit, type WaterTime } from '@/contexts/theme-context';
 import { clearActivityLogAsync } from '@/lib/activity-log';
+import { clearAllOfflineCaches } from '@/lib/offline-cache';
+import { offlineList } from '@/lib/offline-db';
+import { clearSavedLocation } from '@/lib/weather';
 import { usePremium, FREE_LIMITS } from '@/hooks/use-premium';
 import NotificationSettingsUI from '@/components/ui/NotificationSettings';
 import UpgradePrompt from '@/components/ui/UpgradePrompt';
@@ -128,9 +131,9 @@ export default function ProfileScreen() {
   useEffect(() => {
     if (!user) return;
     Promise.all([
-      pb.collection('gardens').getFullList({ filter: `user_id = "${user.id}"` }),
-      pb.collection('garden_shares').getFullList({ filter: `owner_id = "${user.id}"` }),
-      pb.collection('plants').getFullList({ filter: `user_id = "${user.id}"` }),
+      offlineList('gardens', user.id, pb.filter('user_id = {:uid}', { uid: user.id })),
+      pb.collection('garden_shares').getFullList({ filter: pb.filter('owner_id = {:uid}', { uid: user.id }) }).catch(() => []),
+      offlineList('plants', user.id, pb.filter('user_id = {:uid}', { uid: user.id })),
     ]).then(async ([gardenList, shareList, plantList]) => {
       const archivedIds = await getArchivedGardenIds();
       const all = gardenList as any as Garden[];
@@ -169,17 +172,17 @@ export default function ProfileScreen() {
 
   async function shareGarden() {
     if (!user || !shareEmail.trim() || !shareGardenId) return;
+    const email = shareEmail.trim().toLowerCase();
     try {
-      const record = await pb.collection('garden_shares').create({
-        garden_id: shareGardenId,
-        owner_id: user.id,
-        shared_with_email: shareEmail.trim(),
-        permission: 'edit',
+      const res = await pb.send('/api/gardens/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ garden_id: shareGardenId, email, permission: 'edit' }),
       });
-      Alert.alert('Shared!', `Garden shared with ${shareEmail}`);
-      setShares((s) => [...s, record as any]);
+      Alert.alert('Shared!', `Garden shared with ${email}`);
+      if (res?.share) setShares((s) => [...s, res.share as any]);
     } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not share garden');
+      Alert.alert('Error', e?.response?.message ?? e?.message ?? 'Could not share garden');
     }
     setShowShare(false);
     setShareEmail('');
@@ -223,7 +226,7 @@ export default function ProfileScreen() {
         year:         currentYear,
       });
       // Copy plants without last_watered / water_interval_days (not yet planted)
-      const oldPlants = await pb.collection('plants').getFullList({ filter: `garden_id = "${garden.id}"` });
+      const oldPlants = await pb.collection('plants').getFullList({ filter: pb.filter('garden_id = {:gid}', { gid: garden.id }) });
       await Promise.all(oldPlants.map((p: any) =>
         pb.collection('plants').create({
           garden_id:     newGarden.id,
@@ -264,20 +267,38 @@ export default function ProfileScreen() {
     if (!user) return;
     setDeletingAccount(true);
     try {
-      const plants = await pb.collection('plants').getFullList({ filter: `user_id = "${user.id}"` });
-      await Promise.all(plants.map(p => pb.collection('plants').delete(p.id).catch(() => {})));
+      const uidFilter = pb.filter('user_id = {:uid}', { uid: user.id });
 
-      const gardenList = await pb.collection('gardens').getFullList({ filter: `user_id = "${user.id}"` });
+      // Delete dependent child collections first (foreign keys)
+      const photos = await pb.collection('plant_photos').getFullList({ filter: uidFilter }).catch(() => [] as any[]);
+      await Promise.all((photos as any[]).map((ph: any) => pb.collection('plant_photos').delete(ph.id).catch(() => {})));
+
+      const harvests = await pb.collection('harvests').getFullList({ filter: uidFilter }).catch(() => [] as any[]);
+      await Promise.all((harvests as any[]).map((h: any) => pb.collection('harvests').delete(h.id).catch(() => {})));
+
+      const plantList = await pb.collection('plants').getFullList({ filter: uidFilter }).catch(() => [] as any[]);
+      await Promise.all(plantList.map(p => pb.collection('plants').delete(p.id).catch(() => {})));
+
+      const gardenList = await pb.collection('gardens').getFullList({ filter: uidFilter }).catch(() => [] as any[]);
       await Promise.all(gardenList.map(g => pb.collection('gardens').delete(g.id).catch(() => {})));
 
-      const shareList = await pb.collection('garden_shares').getFullList({ filter: `owner_id = "${user.id}"` });
+      const shareList = await pb.collection('garden_shares').getFullList({ filter: pb.filter('owner_id = {:uid}', { uid: user.id }) }).catch(() => [] as any[]);
       await Promise.all(shareList.map(s => pb.collection('garden_shares').delete(s.id).catch(() => {})));
 
-      // Try to delete the auth record; if it fails (permissions), sign out anyway — data is already gone
-      await pb.collection('users').delete(user.id).catch(() => {});
+      const sharedWithMe = await pb.collection('garden_shares').getFullList({ filter: pb.filter('shared_with_email = {:email}', { email: user.email }) }).catch(() => [] as any[]);
+      await Promise.all(sharedWithMe.map(s => pb.collection('garden_shares').delete(s.id).catch(() => {})));
+
+      // Delete the auth user record (must succeed for App Store Guideline 5.1.1(v))
+      await pb.collection('users').delete(user.id);
+
+      // Clear local caches, saved location, and activity history
+      await clearActivityLogAsync(user.id).catch(() => {});
+      await clearAllOfflineCaches().catch(() => {});
+      await clearSavedLocation().catch(() => {});
+      await saveBirthday(user.id, '').catch(() => {});
       signOut();
     } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not delete account data. Please try again.');
+      Alert.alert('Error', e?.message ?? 'Could not completely delete your account. Please try again or email support@greenplot.us.');
       setDeletingAccount(false);
     }
   }
@@ -297,28 +318,30 @@ export default function ProfileScreen() {
     if (!user) return;
     setWipingData(true);
     try {
-      const plants = await pb.collection('plants').getFullList({ filter: `user_id = "${user.id}"` });
+      const uidFilter = pb.filter('user_id = {:uid}', { uid: user.id });
+      const plants = await pb.collection('plants').getFullList({ filter: uidFilter });
 
       // Delete plant photos before plants (foreign key)
-      const photos = await pb.collection('plant_photos').getFullList({ filter: `user_id = "${user.id}"` }).catch(() => [] as any[]);
+      const photos = await pb.collection('plant_photos').getFullList({ filter: uidFilter }).catch(() => [] as any[]);
       await Promise.all((photos as any[]).map((ph: any) => pb.collection('plant_photos').delete(ph.id).catch(() => {})));
 
       await Promise.all(plants.map(p => pb.collection('plants').delete(p.id).catch(() => {})));
 
-      const harvests = await pb.collection('harvests').getFullList({ filter: `user_id = "${user.id}"` }).catch(() => [] as any[]);
+      const harvests = await pb.collection('harvests').getFullList({ filter: uidFilter }).catch(() => [] as any[]);
       await Promise.all((harvests as any[]).map((h: any) => pb.collection('harvests').delete(h.id).catch(() => {})));
 
-      const gardenList = await pb.collection('gardens').getFullList({ filter: `user_id = "${user.id}"` });
+      const gardenList = await pb.collection('gardens').getFullList({ filter: uidFilter });
       await Promise.all(gardenList.map(g => pb.collection('gardens').delete(g.id).catch(() => {})));
 
-      const shareList = await pb.collection('garden_shares').getFullList({ filter: `owner_id = "${user.id}"` }).catch(() => [] as any[]);
+      const shareList = await pb.collection('garden_shares').getFullList({ filter: pb.filter('owner_id = {:uid}', { uid: user.id }) }).catch(() => [] as any[]);
       await Promise.all((shareList as any[]).map((s: any) => pb.collection('garden_shares').delete(s.id).catch(() => {})));
 
       // Also remove gardens that were shared WITH this user
-      const sharedWithMe = await pb.collection('garden_shares').getFullList({ filter: `shared_with_email = "${user.email}"` }).catch(() => [] as any[]);
+      const sharedWithMe = await pb.collection('garden_shares').getFullList({ filter: pb.filter('shared_with_email = {:email}', { email: user.email }) }).catch(() => [] as any[]);
       await Promise.all((sharedWithMe as any[]).map((s: any) => pb.collection('garden_shares').delete(s.id).catch(() => {})));
 
-      await clearActivityLogAsync(user.id);
+      await clearActivityLogAsync(user.id).catch(() => {});
+      await clearAllOfflineCaches().catch(() => {});
 
       setGardens([]);
       setShares([]);
@@ -770,7 +793,11 @@ export default function ProfileScreen() {
         style={[styles.subCard, { backgroundColor: isPremium ? '#e8f5e9' : '#fff9db', borderColor: isPremium ? '#a5d6a7' : '#ffe066' }]}
         onPress={() => {
           if (isPremium) {
-            Linking.openURL('itms-apps://apps.apple.com/account/subscriptions');
+            Linking.openURL(
+              Platform.OS === 'android'
+                ? 'https://play.google.com/store/account/subscriptions'
+                : 'itms-apps://apps.apple.com/account/subscriptions',
+            );
           } else {
             router.push('/subscription' as any);
           }
@@ -801,21 +828,18 @@ export default function ProfileScreen() {
       {/* Archived Gardens */}
       {archiveSection}
 
-      {/* Notifications — collapsed behind a button */}
+      {/* Notifications — available to all users for basic daily watering reminders */}
       <TouchableOpacity
         style={[styles.collapsibleBtn, { backgroundColor: cardBg, borderColor: borderCol }]}
-        onPress={() => {
-          if (!isPremium) { router.push('/subscription' as any); return; }
-          setShowNotifications(v => !v);
-        }}
+        onPress={() => setShowNotifications(v => !v)}
       >
-        <Text style={styles.collapsibleEmoji}>{isPremium ? '🔔' : '🔒'}</Text>
+        <Text style={styles.collapsibleEmoji}>🔔</Text>
         <Text style={[styles.collapsibleLabel, { color: textPrimary }]}>Notification Settings</Text>
         <Text style={[styles.collapsibleChevron, { color: textSecondary }]}>
-          {isPremium ? (showNotifications ? '▲' : '▼') : 'Pro'}
+          {showNotifications ? '▲' : '▼'}
         </Text>
       </TouchableOpacity>
-      {showNotifications && isPremium && <NotificationSettingsUI plants={plants} />}
+      {showNotifications && <NotificationSettingsUI plants={plants} />}
 
       {sharesSection}
 

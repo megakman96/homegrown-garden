@@ -7,6 +7,7 @@ import { useRouter } from 'expo-router';
 import { useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { offlineList, offlineCreate } from '@/lib/offline-db';
+import { pb } from '@/lib/pb';
 import { useAuth } from '@/hooks/use-auth';
 import { usePremium, FREE_LIMITS } from '@/hooks/use-premium';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
@@ -33,11 +34,24 @@ const COOL_SEASON_KEYS = new Set([
 
 type CatalogItem = { key: string; entry: CatalogEntry };
 
+const POPULAR_KEYS = [
+  'tomato', 'cherry_tomato', 'basil', 'strawberry', 'cucumber', 'carrot',
+  'pepper', 'jalapeno', 'lettuce', 'zucchini', 'marigold', 'garlic',
+  'onion', 'spinach', 'cilantro', 'mint', 'rosemary', 'blueberry',
+  'sunflower', 'bean', 'pea', 'radish', 'kale', 'lavender',
+  'watermelon', 'pumpkin', 'corn', 'broccoli', 'potato', 'chive',
+];
+const POPULAR_ORDER = new Map(POPULAR_KEYS.map((k, idx) => [k, idx]));
+
 const ALL_ITEMS: CatalogItem[] = Object.entries(PLANT_CATALOG)
   .map(([key, entry]) => ({ key, entry }))
   .sort((a, b) => a.entry.name.localeCompare(b.entry.name));
 
-const CATEGORIES = ['All', ...Array.from(new Set(ALL_ITEMS.map(i => i.entry.category ?? 'Other'))).sort()];
+const POPULAR_ITEMS: CatalogItem[] = ALL_ITEMS
+  .filter(i => POPULAR_ORDER.has(i.key))
+  .sort((a, b) => (POPULAR_ORDER.get(a.key) ?? 999) - (POPULAR_ORDER.get(b.key) ?? 999));
+
+const CATEGORIES = ['Popular', 'All', ...Array.from(new Set(ALL_ITEMS.map(i => i.entry.category ?? 'Other'))).sort()];
 
 export default function PlantCatalogueScreen() {
   const { user } = useAuth();
@@ -56,7 +70,7 @@ export default function PlantCatalogueScreen() {
   const { width: screenWidth } = useWindowDimensions();
 
   const [query, setQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState('All');
+  const [activeCategory, setActiveCategory] = useState('Popular');
   const [selected, setSelected] = useState<CatalogItem | null>(null);
   const [gardens, setGardens] = useState<Garden[]>([]);
 
@@ -70,17 +84,22 @@ export default function PlantCatalogueScreen() {
 
   useFocusEffect(useCallback(() => {
     if (!user) return;
-    offlineList('gardens', user.id, `user_id = "${user.id}"`)
+    offlineList('gardens', user.id, pb.filter('user_id = {:uid}', { uid: user.id }))
       .then(data => setGardens(data as any))
       .catch(() => {});
   }, [user]));
 
   const filteredItems = useMemo(() => {
-    let items = query.trim() ? searchPlants(query, 120) : ALL_ITEMS;
-    if (activeCategory !== 'All') {
-      items = items.filter(i => (i.entry.category ?? 'Other') === activeCategory);
+    if (query.trim()) {
+      let items = searchPlants(query, 120);
+      if (activeCategory !== 'All' && activeCategory !== 'Popular') {
+        items = items.filter(i => (i.entry.category ?? 'Other') === activeCategory);
+      }
+      return items;
     }
-    return items;
+    if (activeCategory === 'Popular') return POPULAR_ITEMS;
+    if (activeCategory === 'All') return ALL_ITEMS;
+    return ALL_ITEMS.filter(i => (i.entry.category ?? 'Other') === activeCategory);
   }, [query, activeCategory]);
 
   function closeWizard() {
@@ -97,7 +116,7 @@ export default function PlantCatalogueScreen() {
     setWizardZone(null);
     setWizardStep('tile');
     if (user) {
-      offlineList('plants', user.id, `garden_id = "${garden.id}"`)
+      offlineList('plants', `${user.id}:${garden.id}`, pb.filter('garden_id = {:gid}', { gid: garden.id }))
         .then(data => setWizardGardenPlants(data as any))
         .catch(() => {});
     }
@@ -111,7 +130,7 @@ export default function PlantCatalogueScreen() {
   async function confirmPlace() {
     if (!user || !selected || !wizardGarden) return;
     if (!isPremium) {
-      const allPlants = await offlineList('plants', user.id, `user_id = "${user.id}"`).catch(() => []);
+      const allPlants = await offlineList('plants', user.id, pb.filter('user_id = {:uid}', { uid: user.id })).catch(() => []);
       if (allPlants.length >= FREE_LIMITS.plants) {
         closeWizard();
         setSelected(null);
@@ -187,7 +206,7 @@ export default function PlantCatalogueScreen() {
         onPress={() => setSelected({ key, entry })}
         activeOpacity={0.75}
       >
-        <PlantAvatar name={entry.name} size={44} />
+        <PlantAvatar name={entry.name} category={entry.category} size={44} />
         <View style={styles.cardBody}>
           <Text style={[styles.cardName, { color: textPrim }]} numberOfLines={1}>{entry.name}</Text>
           {entry.scientificName && (

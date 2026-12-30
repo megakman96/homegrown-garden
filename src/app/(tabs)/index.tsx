@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { offlineList } from '@/lib/offline-db';
+import { pb } from '@/lib/pb';
 import { useAuth } from '@/hooks/use-auth';
 import { getPlantIcon } from '@/lib/plant-icons';
 import ProBanner from '@/components/ui/ProBanner';
@@ -11,7 +12,7 @@ import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { FadeInView } from '@/components/ui/FadeInView';
 import { G, Shadow, R } from '@/constants/theme';
-import { useAppTheme, isBirthdayToday, loadBirthday, formatTemp } from '@/contexts/theme-context';
+import { useAppTheme, isBirthdayToday, loadBirthdayAsync, formatTemp } from '@/contexts/theme-context';
 import { subscribe } from '@/lib/events';
 import { fetchWeather, loadSavedLocation, type WeatherData } from '@/lib/weather';
 import type { Plant } from '@/lib/types';
@@ -39,6 +40,7 @@ export default function DashboardScreen() {
   const [plants, setPlants] = useState<Plant[]>([]);
   const [loading, setLoading] = useState(true);
   const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [birthday, setBirthday] = useState<string | null>(null);
   const [showHealthModal, setShowHealthModal] = useState(false);
 
   useEffect(() => {
@@ -47,15 +49,19 @@ export default function DashboardScreen() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!user) return;
+    loadBirthdayAsync(user.id).then(setBirthday).catch(() => {});
+  }, [user]);
+
   const firstName = user?.name?.split(' ')?.[0] || 'Gardener';
-  const birthday = user ? loadBirthday(user.id) : null;
   const isToday = isBirthdayToday(birthday);
   const bdayMsg = isToday ? BIRTHDAY_MSGS[new Date().getDate() % BIRTHDAY_MSGS.length] : null;
 
   const loadPlants = useCallback(async () => {
     if (!user) return;
     try {
-      const data = await offlineList('plants', user.id, `user_id = "${user.id}"`);
+      const data = await offlineList('plants', user.id, pb.filter('user_id = {:uid}', { uid: user.id }));
       setPlants(data as any);
     } finally {
       setLoading(false);
@@ -247,7 +253,7 @@ export default function DashboardScreen() {
               <Text style={[styles.harvestChipName, { color: textPrimary }]} numberOfLines={1}>{name}</Text>
               <Text style={[styles.harvestChipSub, { color: textSecondary }]}>
                 {count === 1 ? '1 plant' : `${count} plants`}
-                {totalGrams > 0 ? ` · ${totalGrams >= 1000 ? `${(totalGrams / 1000).toFixed(1)}kg` : `${totalGrams}g`}` : ''}
+                {totalGrams > 0 ? ` · ${totalGrams} ${totalGrams === 1 ? 'pc' : 'pcs'}` : ''}
               </Text>
             </View>
           </View>
@@ -359,6 +365,20 @@ export default function DashboardScreen() {
         {harvestSection}
         {harvestSummary}
         {emptyState}
+        <FadeInView delay={240} from="bottom" style={styles.section}>
+          <PressableScale
+            style={[styles.taskCard, { backgroundColor: cardBg, borderColor }]}
+            onPress={() => router.push('/(tabs)/plan' as any)}
+          >
+            <View style={[styles.taskAccent, { backgroundColor: G.sage }]} />
+            <Text style={{ fontSize: 20, marginRight: 10 }}>🗓️</Text>
+            <View style={{ flex: 1, paddingVertical: 12 }}>
+              <Text style={[styles.taskName, { color: textPrimary, paddingVertical: 0 }]}>Season Planner</Text>
+              <Text style={{ fontSize: 12, color: textSecondary, marginTop: 2 }}>Frost dates, seed-start & harvest calendar</Text>
+            </View>
+            <Text style={{ color: textSecondary, fontSize: 18, marginRight: 14 }}>›</Text>
+          </PressableScale>
+        </FadeInView>
         <ProBanner />
         <View style={{ height: 32 }} />
       </ScrollView>

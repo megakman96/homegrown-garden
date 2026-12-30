@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Platform } from 'react-native';
-import { pb } from '../lib/pb';
+import { pb, pbReady } from '../lib/pb';
+import { logoutPurchases } from '../lib/subscription';
 
 export interface AuthUser {
   id: string;
@@ -15,32 +16,36 @@ function modelToUser(model: any): AuthUser | null {
 
 export function useAuth() {
   const [user, setUser] = useState<AuthUser | null>(
-    pb.authStore.isValid ? modelToUser(pb.authStore.model) : null
+    pb.authStore.isValid ? modelToUser(pb.authStore.record ?? pb.authStore.model) : null
   );
-  // Web uses synchronous LocalAuthStore so isValid is correct immediately.
-  // Native uses AsyncAuthStore which processes `initial` through an async queue —
-  // keep loading=true until onChange fires to prevent a premature redirect to login.
+  // Wait for fresh-install Keychain check + AsyncAuthStore hydration on native
+  // before letting AuthGuard redirect.
   const [loading, setLoading] = useState(Platform.OS !== 'web');
 
   useEffect(() => {
-    if (pb.authStore.isValid) {
-      setUser(modelToUser(pb.authStore.model));
-      setLoading(false);
-    } else {
-      // No stored session — resolve immediately so the auth guard redirects to login
-      // without waiting for onChange or a timeout
-      setLoading(false);
-    }
+    let active = true;
 
     const unsub = pb.authStore.onChange((_, model) => {
+      if (!active) return;
       setUser(modelToUser(model));
+    });
+
+    pbReady.finally(() => {
+      if (!active) return;
+      setUser(pb.authStore.isValid ? modelToUser(pb.authStore.record ?? pb.authStore.model) : null);
       setLoading(false);
     });
 
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
-  const signOut = () => pb.authStore.clear();
+  const signOut = useCallback(() => {
+    logoutPurchases().catch(() => {});
+    pb.authStore.clear();
+  }, []);
 
   return { user, session: pb.authStore.isValid ? pb.authStore : null, loading, signOut };
 }

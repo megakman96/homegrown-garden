@@ -38,6 +38,8 @@ import {
 import type { CatalogEntry } from '@/lib/plant-catalog';
 import { getActivityLogAsync, addActivityEntryAsync, type ActivityEntry } from '@/lib/activity-log';
 import * as ImagePicker from 'expo-image-picker';
+import { compressImageForUpload } from '@/lib/image-resize';
+import { maybePromptReviewAfterHarvest } from '@/lib/review-prompt';
 import { generateGardenPdf } from '@/lib/garden-pdf';
 import ProBanner from '@/components/ui/ProBanner';
 import {
@@ -75,12 +77,21 @@ function MiniGridPreview({ garden, plants }: { garden: Garden; plants: Plant[] }
   const PREVIEW_W = 256;
   const cellSize = Math.max(8, Math.min(22, Math.floor(PREVIEW_W / Math.max(garden.cols, 1))));
   const layout = layoutFromGarden(garden);
+  const plantByCell = useMemo(() => {
+    const m = new Map<string, Plant>();
+    for (const p of plants) {
+      if (p.row != null && p.col != null && !m.has(`${p.row}:${p.col}`)) {
+        m.set(`${p.row}:${p.col}`, p);
+      }
+    }
+    return m;
+  }, [plants]);
   return (
     <View style={{ borderRadius: 8, overflow: 'hidden', alignSelf: 'center' }}>
       {Array.from({ length: garden.rows }).map((_, row) => (
         <View key={row} style={{ flexDirection: 'row' }}>
           {Array.from({ length: garden.cols }).map((_, col) => {
-            const plant = plants.find(p => p.row === row && p.col === col);
+            const plant = plantByCell.get(`${row}:${col}`);
             const tileState = layout?.[row]?.[col] ?? 'inactive';
             const isInactive = tileState === 'inactive';
             const tileBg = plant
@@ -223,27 +234,17 @@ export default function GardenScreen() {
     }
     setShareSaving(true);
     try {
-      const existing = await pb.collection('users').getList(1, 1, {
-        filter: `email = "${email}"`,
-        fields: 'id',
-        requestKey: null,
-      });
-      if (existing.totalItems === 0) {
-        Alert.alert('User not found', `No account exists for ${email}. They need to sign up first.`);
-        setShareSaving(false);
-        return;
-      }
-      await pb.collection('garden_shares').create({
-        garden_id: garden.id,
-        owner_id: user.id,
-        shared_with_email: email,
-        permission: 'edit',
+      await pb.send('/api/gardens/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ garden_id: garden.id, email, permission: 'edit' }),
       });
       Alert.alert('Shared!', `${garden.name} has been shared with ${email}.`);
       setShowShareGarden(false);
       setShareEmail('');
     } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Could not share garden');
+      const msg = e?.response?.message ?? e?.message ?? 'Could not share garden';
+      Alert.alert('Could not share', msg);
     } finally {
       setShareSaving(false);
     }
@@ -320,14 +321,15 @@ export default function GardenScreen() {
     setGardensLoaded(false);
 
     const ownPromise = getArchivedGardenIds()
-      .then(archivedIds => offlineList('gardens', user.id, `user_id = "${user.id}"`).then(list => ({ list, archivedIds })))
+      .then(archivedIds => offlineList('gardens', user.id, pb.filter('user_id = {:uid}', { uid: user.id })).then(list => ({ list, archivedIds })))
       .then(({ list, archivedIds }) => {
         allOwnGardensRef.current = list as Garden[];
         setGardens(sortGardens((list as any[]).filter(g => !archivedIds.has((g as any).id) && !(g as any).archived)));
         // Preload plants for every garden so icons are ready immediately when switching
         for (const garden of list) {
-          offlineList('plants', user.id, `garden_id = "${(garden as any).id}"`)
-            .then(data => setPlantsMap(prev => ({ ...prev, [(garden as any).id]: data as any })))
+          const gid = (garden as any).id;
+          offlineList('plants', `${user.id}:${gid}`, pb.filter('garden_id = {:gid}', { gid }))
+            .then(data => setPlantsMap(prev => ({ ...prev, [gid]: data as any })))
             .catch(() => {});
         }
       })
@@ -335,7 +337,7 @@ export default function GardenScreen() {
 
     // Gardens shared with me — online only (sharing is a connected feature)
     const sharesPromise = pb.collection('garden_shares')
-      .getFullList({ filter: `shared_with_email = "${user.email}"` })
+      .getFullList({ filter: pb.filter('shared_with_email = {:email}', { email: user.email }) })
       .then(async (shares) => {
         const entries: SharedEntry[] = [];
         for (const share of shares as any[]) {
@@ -349,7 +351,7 @@ export default function GardenScreen() {
           entries.push({ garden: garden as any, ownerEmail });
           // Load plants for this shared garden immediately
           const gid = (garden as any).id;
-          offlineList('plants', `${user.id}:${gid}`, `garden_id = "${gid}"`)
+          offlineList('plants', `${user.id}:${gid}`, pb.filter('garden_id = {:gid}', { gid }))
             .then(data => setPlantsMap(prev => ({ ...prev, [gid]: data as any })))
             .catch(() => {});
         }
@@ -388,7 +390,7 @@ export default function GardenScreen() {
     return subscribe('plants:changed', () => {
       setPlantsMap(prev => {
         Object.keys(prev).forEach(gardenId => {
-          offlineList('plants', `${user.id}:${gardenId}`, `garden_id = "${gardenId}"`)
+          offlineList('plants', `${user.id}:${gardenId}`, pb.filter('garden_id = {:gid}', { gid: gardenId }))
             .then(data => setPlantsMap(p => ({ ...p, [gardenId]: data as any })))
             .catch(() => {});
         });
@@ -400,7 +402,7 @@ export default function GardenScreen() {
   // Load plants for a garden the first time it's visited
   const loadPlantsForGarden = useCallback((garden: Garden) => {
     if (plantsMap[garden.id]) return; // already cached
-    offlineList('plants', `${user?.id ?? ''}:${garden.id}`, `garden_id = "${garden.id}"`)
+    offlineList('plants', `${user?.id ?? ''}:${garden.id}`, pb.filter('garden_id = {:gid}', { gid: garden.id }))
       .then(data => setPlantsMap(prev => ({ ...prev, [garden.id]: data as any })))
       .catch(() => {});
   }, [plantsMap, user?.id]);
@@ -669,6 +671,7 @@ export default function GardenScreen() {
       setGardenHarvestCount(1);
       setGardenHarvestNotes('');
       Alert.alert('Logged! 🧺', `${gardenHarvestCount} piece${gardenHarvestCount !== 1 ? 's' : ''} of ${plant.name} saved.`);
+      maybePromptReviewAfterHarvest();
     } catch (e: any) {
       Alert.alert('Could not save harvest', e?.message ?? 'Please try again.');
     } finally {
@@ -706,13 +709,14 @@ export default function GardenScreen() {
     const plant = plantAction;
     setGardenUploading(true);
     try {
+      const compressedUri = await compressImageForUpload(uri);
       const formData = new FormData();
       if (Platform.OS === 'web') {
-        const response = await fetch(uri);
+        const response = await fetch(compressedUri);
         const blob = await response.blob();
         formData.append('photo', blob as any, `photo_${Date.now()}.jpg`);
       } else {
-        formData.append('photo', { uri, type: 'image/jpeg', name: `photo_${Date.now()}.jpg` } as any);
+        formData.append('photo', { uri: compressedUri, type: 'image/jpeg', name: `photo_${Date.now()}.jpg` } as any);
       }
       formData.append('plant_id', plant.id);
       formData.append('user_id', user.id);
